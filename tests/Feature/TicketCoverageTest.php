@@ -5,6 +5,7 @@ namespace Tests\Feature;
 use App\Http\Middleware\EnsureRole;
 use App\Models\Area;
 use App\Models\Branch;
+use App\Models\IncidentExclude;
 use App\Models\QeLop;
 use App\Models\Region;
 use App\Models\ServiceArea;
@@ -598,6 +599,25 @@ class TicketCoverageTest extends TestCase
         $this->assertSame('Sudah Memiliki LOP', $sheet->getCell('B9')->getValue());
         $this->get(route('incident-monitoring.tickets'))->assertOk()->assertSee('form="ticket-filters"', false)->assertSee('data-ticket-download', false)->assertDontSee('type="month"', false);
         $this->getJson(route('incident-monitoring.tickets.download', ['download_usage' => 'bad']))->assertUnprocessable()->assertJsonValidationErrors('download_usage');
+    }
+
+    public function test_download_hides_stale_exclude_reason_when_incident_has_a_lop(): void
+    {
+        $this->ticket('INC-STALE-EXCLUDE', reportedDate: '2026-10-16');
+        $this->lop('INC-STALE-EXCLUDE');
+        IncidentExclude::create([
+            'incident' => 'INC-STALE-EXCLUDE',
+            'keterangan_exclude' => 'temporer',
+            'created_by' => $this->super->getKey(),
+        ]);
+
+        $sheet = $this->downloadSheet($this->super, ['usage' => 'all']);
+
+        $this->assertSame('Sudah Memiliki LOP', $sheet->getCell('F18')->getValue());
+        $this->assertNull($sheet->getCell('J18')->getValue());
+        $withLop = $this->downloadSheet($this->super, ['usage' => 'with_lop']);
+        $this->assertSame('INC-STALE-EXCLUDE', $withLop->getCell('A18')->getValue());
+        $this->assertNull($withLop->getCell('J18')->getValue());
     }
 
     public function test_download_more_than_one_chunk_has_no_duplicates_and_respects_date_range_at_year_end(): void

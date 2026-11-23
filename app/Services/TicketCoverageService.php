@@ -242,7 +242,9 @@ class TicketCoverageService
                 'branch' => $area ? $branchesById->get($area->branch_id)?->name : null,
                 'usage' => $match['usage'] ?? 'without_lop',
                 'lop' => $match ? $visibleLops->get($match['id']) : null,
-                'exclude_reason' => $excluded[$incident] ?? null,
+                // An old exclude record may remain after an incident gets a LOP.
+                // LOP occupancy is authoritative and must not leak stale exclude text into exports.
+                'exclude_reason' => $match === null ? ($excluded[$incident] ?? null) : null,
             ];
         });
     }
