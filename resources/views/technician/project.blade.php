@@ -116,7 +116,7 @@
                 'label' => $item->designator->code.' · '.$item->designator->item_name,
                 'legacy_service' => ! $lop->includesBoqServices() && mb_strtoupper((string) $item->designator?->type?->code) === 'JASA',
             ]);
-            if ($materialRows->isEmpty()) $materialRows = collect([['designator_id' => '', 'qty' => 1, 'open' => true]]);
+            if ($materialRows->isEmpty()) $materialRows = collect([['designator_id' => '', 'qty' => 1, 'open' => true, 'legacy_service' => false]]);
             $materialOptions = $designators->map(fn ($d) => [
                 'id' => (string) $d->id_designator,
                 'label' => $d->code.' — '.$d->item_name.' ('.$d->unit.')',
@@ -156,7 +156,7 @@
                                      @click.outside="pickerOpen = false" @keydown.escape="pickerOpen = false">
                                     <label class="text-[10px] font-bold uppercase tracking-wide text-ink-400">Item designator</label>
                                     <input type="hidden" :name="`items[${index}][designator_id]`" :value="item.designator_id">
-                                    <button type="button" @click="pickerOpen = !pickerOpen" :disabled="item.legacy_service"
+                                    <button type="button" @click="pickerOpen = !pickerOpen" :disabled="item.legacy_service === true"
                                             class="mt-1 min-h-11 w-full rounded-xl border border-ink-100 bg-white px-3 py-2 text-left text-xs dark:border-ink-700 dark:bg-ink-800"
                                             :class="item.legacy_service ? 'cursor-not-allowed bg-ink-50 text-ink-500 dark:bg-ink-900' : (item.designator_id ? 'text-ink-900 dark:text-ink-50' : 'text-ink-400')">
                                             <span class="line-clamp-2" x-text="(all.find(m => String(m.id) === String(item.designator_id)) || {}).label || 'Pilih item designator'"></span>
@@ -186,7 +186,7 @@
                         </div>
                     </div>
                 </template>
-                <button type="button" @click="items.forEach(row => row.open = false); items.push({ designator_id: '', qty: 1, open: true })" class="min-h-11 w-full rounded-2xl border-2 border-dashed border-ink-200 text-xs font-bold text-ink-600 dark:border-ink-700 dark:text-ink-300">+ Tambah material</button>
+                <button type="button" @click="items.forEach(row => row.open = false); items.push({ designator_id: '', qty: 1, open: true, legacy_service: false })" class="min-h-11 w-full rounded-2xl border-2 border-dashed border-ink-200 text-xs font-bold text-ink-600 dark:border-ink-700 dark:text-ink-300">+ Tambah material</button>
                 <button type="submit" :disabled="items.some(i => ! i.designator_id)" :class="items.some(i => ! i.designator_id) ? 'bg-ink-200 text-ink-400 dark:bg-ink-800 dark:text-ink-500' : 'bg-brand-600 text-white shadow-lg shadow-brand-600/20'" class="min-h-12 w-full rounded-2xl text-sm font-extrabold transition">Simpan &amp; lanjut Material Tiba</button>
             </form>
         </section>

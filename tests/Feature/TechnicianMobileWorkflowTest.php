@@ -143,6 +143,28 @@ class TechnicianMobileWorkflowTest extends TestCase
             ->assertRedirect(route('technician.projects.show', [$lop, 'step' => 2]));
     }
 
+    public function test_recovery_picker_enables_new_material_reservation_rows(): void
+    {
+        [, $technician, $lop] = $this->assignedProject(ProgramType::RECOVERY->value);
+        Designator::create([
+            'code' => 'M-RECOVERY-PICKER',
+            'item_name' => 'Material Recovery',
+            'unit' => 'pcs',
+            'designator_type_id' => DesignatorType::where('code', 'MATERIAL')->value('id_designator_type'),
+        ]);
+
+        $this->actingAs($technician)->post(route('technician.projects.pickup', $lop))->assertRedirect();
+        $html = $this->actingAs($technician)
+            ->get(route('technician.projects.show', [$lop, 'step' => 1]))
+            ->assertOk()
+            ->getContent();
+
+        $this->assertStringContainsString('M-RECOVERY-PICKER', $html);
+        $this->assertStringContainsString('legacy_service\\u0022:false', $html);
+        $this->assertStringContainsString(':disabled="item.legacy_service === true"', $html);
+        $this->assertStringContainsString("items.push({ designator_id: '', qty: 1, open: true, legacy_service: false })", $html);
+    }
+
     public function test_material_reservation_quantity_must_be_a_whole_number(): void
     {
         [, $technician, $lop] = $this->assignedProject();
