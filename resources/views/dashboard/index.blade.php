@@ -8,7 +8,7 @@
     $matrixScopeFilters = array_filter($filters, fn ($value) => $value !== '');
 @endphp
 
-<div class="mx-auto max-w-7xl space-y-6" x-data="dashboardMatrixModal(@js(route('dashboard.matrix-lops', [], false)), @js($dashboardTab), @js(route('dashboard.monitoring-summary', [], false)), @js($filters), @js($dashboardDate))">
+<div class="mx-auto max-w-7xl space-y-6" x-data="dashboardMatrixModal(@js(route('dashboard.matrix-lops', [], false)), @js($dashboardTab), @js(route('dashboard.monitoring-summary', [], false)), @js($filters), @js($dashboardDate), @js($incidentCoverageEndpoint))">
     <header class="flex flex-col gap-4 xl:flex-row xl:items-end xl:justify-between">
         <div>
             <div class="flex flex-wrap items-center gap-2">
@@ -370,7 +370,7 @@
                                                 </td>
                                                 <td class="border-r-2 border-ink-200 px-3 py-3 text-center font-extrabold text-amber-800 dark:border-ink-700 dark:text-amber-200">
                                                     @if ($incidentCountsAvailable && $branch['id'] !== null)
-                                                        <a href="{{ route('incident-monitoring.tickets', ['branch' => $branch['id'], 'usage' => 'without_lop']) }}" title="Buka incident yang belum memiliki LOP dan belum di-exclude — {{ $branch['name'] }}" class="tabular-nums hover:underline focus:outline-none focus-visible:rounded focus-visible:ring-2 focus-visible:ring-amber-500/40">{{ number_format($branch['without_exclude']) }}</a>
+                                                        <a href="{{ route('incident-monitoring.tickets', ['branch' => $branch['id'], 'usage' => 'without_lop']) }}" data-incident-count-branch="{{ $branch['id'] }}" data-incident-count-title="Buka incident yang belum memiliki LOP dan belum di-exclude — {{ $branch['name'] }}" title="Memuat data incident — {{ $branch['name'] }}" class="tabular-nums hover:underline focus:outline-none focus-visible:rounded focus-visible:ring-2 focus-visible:ring-amber-500/40">…</a>
                                                     @else
                                                         <span title="Data incident tidak tersedia">—</span>
                                                     @endif

@@ -2030,6 +2030,7 @@ window.dashboardMatrixModal = (
     monitoringSummaryEndpoint = "",
     monitoringFilters = {},
     monitoringDate = "",
+    incidentCoverageEndpoint = "",
 ) => ({
     dashboardTab: initialTab,
     monitoringSummaryEndpoint,
@@ -2039,10 +2040,110 @@ window.dashboardMatrixModal = (
     monitoringSummaryLoaded: initialTab === "summary",
     monitoringSummaryLoading: false,
     monitoringSummaryError: "",
+    incidentCoverageEndpoint,
+    incidentCoverageLoaded: false,
+    incidentCoverageLoading: false,
     init() {
+        this.loadIncidentCoverage();
         if (this.dashboardTab === "summary") {
             this.loadMonitoringSummary();
         }
+    },
+    async loadIncidentCoverage() {
+        if (
+            this.incidentCoverageLoaded ||
+            this.incidentCoverageLoading ||
+            !this.incidentCoverageEndpoint
+        ) {
+            return;
+        }
+
+        this.incidentCoverageLoading = true;
+        try {
+            const response = await fetch(this.incidentCoverageEndpoint, {
+                headers: {
+                    Accept: "application/json",
+                    "X-Requested-With": "XMLHttpRequest",
+                },
+            });
+            if (!response.ok) {
+                throw new Error("Data incident gagal dimuat.");
+            }
+            this.applyIncidentCoverage(await response.json());
+        } catch (error) {
+            this.markIncidentCoverageUnavailable();
+        } finally {
+            this.incidentCoverageLoading = false;
+        }
+    },
+    applyIncidentCoverage(data) {
+        if (!data || data.available === false) {
+            this.markIncidentCoverageUnavailable();
+            return;
+        }
+
+        const branchCounts = data.branch || {};
+        const areaCounts = data.service_area || {};
+        const format = (value) => Number(value || 0).toLocaleString("id-ID");
+
+        document
+            .querySelectorAll("[data-incident-count-branch]")
+            .forEach((element) => {
+                const value = branchCounts[element.dataset.incidentCountBranch];
+                element.textContent = format(value);
+                element.title =
+                    element.dataset.incidentCountTitle ||
+                    "Buka incident belum memiliki LOP";
+                this.toggleIncidentCountMuted(element, Number(value || 0) === 0);
+            });
+
+        document
+            .querySelectorAll("[data-incident-count-service-area]")
+            .forEach((element) => {
+                const value =
+                    areaCounts[element.dataset.incidentCountServiceArea];
+                element.textContent = format(value);
+                element.title =
+                    element.dataset.incidentCountTitle ||
+                    "Buka incident belum memiliki LOP";
+                this.toggleIncidentCountMuted(element, Number(value || 0) === 0);
+            });
+
+        document
+            .querySelectorAll("[data-incident-count-group]")
+            .forEach((element) => {
+                const total = (element.dataset.serviceAreas || "")
+                    .split(",")
+                    .filter(Boolean)
+                    .reduce(
+                        (sum, id) => sum + Number(areaCounts[id] || 0),
+                        0,
+                    );
+                element.textContent = format(total);
+                element.title =
+                    element.dataset.incidentCountTitle ||
+                    "Total incident belum memiliki LOP";
+                this.toggleIncidentCountMuted(element, total === 0);
+            });
+
+        this.incidentCoverageLoaded = true;
+    },
+    markIncidentCoverageUnavailable() {
+        document
+            .querySelectorAll(
+                "[data-incident-count-branch], [data-incident-count-service-area], [data-incident-count-group]",
+            )
+            .forEach((element) => {
+                element.textContent = "—";
+                element.title = "Data incident tidak tersedia";
+            });
+    },
+    toggleIncidentCountMuted(element, muted) {
+        const cell = element.closest("[data-incident-count-cell]") || element;
+        cell.classList.toggle("text-ink-300", muted);
+        cell.classList.toggle("dark:text-ink-600", muted);
+        cell.classList.toggle("text-amber-800", !muted);
+        cell.classList.toggle("dark:text-amber-200", !muted);
     },
     selectTab(tab) {
         this.dashboardTab = tab;

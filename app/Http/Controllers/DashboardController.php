@@ -25,6 +25,15 @@ class DashboardController extends Controller
         ));
     }
 
+    public function incidentCoverage(Request $request): JsonResponse
+    {
+        return response()->json($this->dashboardService->incidentCoverage($request->user()))
+            ->withHeaders([
+                'Cache-Control' => 'private, no-store, no-cache, max-age=0, must-revalidate',
+                'Vary' => 'Cookie',
+            ]);
+    }
+
     public function monitoringSummary(Request $request): View
     {
         $filters = $request->validate([

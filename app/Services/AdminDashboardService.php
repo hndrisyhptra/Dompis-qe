@@ -11,6 +11,7 @@ use App\Models\QeLop;
 use App\Models\User;
 use App\Support\DashboardMatrixMetrics;
 use Illuminate\Database\Eloquent\Builder;
+use Illuminate\Support\Facades\Cache;
 
 class AdminDashboardService
 {
@@ -59,18 +60,15 @@ class AdminDashboardService
 
         $scope = $user->admin_scope_type ?? ($user->branch_id ? AdminScopeType::BRANCH : null);
         $isBranchAdmin = $user->hasRole(UserRole::ADMIN) && $scope === AdminScopeType::BRANCH;
-        $incidentCoverage = $this->ticketCoverage->withoutExcludeCountsByLocation($user);
-        $incidentCounts = $incidentCoverage['branch'] ?? [];
+        // Hitungan incident dimuat asinkron lewat dashboard.incident-coverage
+        // supaya login/dashboard tidak menunggu scan tabel ticket eksternal.
         $matrixRegions = $isBranchAdmin
             ? []
-            : $this->matrixRegions(clone $query, $user, $filterState, $incidentCounts);
+            : $this->matrixRegions(clone $query, $user, $filterState);
         $programMatrix = $isSuperAdmin ? null : $this->programMatrix->build(clone $query, $user, $filterState);
-        $serviceAreaStatusGroups = collect($programMatrix['groups'] ?? [])->map(function (array $group) use ($incidentCoverage): array {
-            $rows = collect($group['rows'])->map(function (array $row) use ($incidentCoverage): array {
-                $serviceAreaId = $row['filters']['service_area_id'] ?? null;
-                $row['without_exclude'] = $serviceAreaId === null
-                    ? 0
-                    : (int) ($incidentCoverage['service_area'][$serviceAreaId] ?? 0);
+        $serviceAreaStatusGroups = collect($programMatrix['groups'] ?? [])->map(function (array $group): array {
+            $rows = collect($group['rows'])->map(function (array $row): array {
+                $row['without_exclude'] = null;
 
                 return $row;
             });
@@ -83,7 +81,7 @@ class AdminDashboardService
                 'rows' => $rows->all(),
                 'count' => $stoCount,
                 'unmapped_lops' => $unmappedLopCount,
-                'without_exclude' => $rows->sum('without_exclude'),
+                'without_exclude' => null,
             ];
         })->all();
 
@@ -108,7 +106,8 @@ class AdminDashboardService
             'scopeWarning' => ! $isSuperAdmin && $this->visibility->accessibleBranchIds($user)->isEmpty(),
             'stats' => $stats,
             'matrixRegions' => $matrixRegions,
-            'incidentCountsAvailable' => $incidentCoverage !== null,
+            'incidentCountsAvailable' => true,
+            'incidentCoverageEndpoint' => route('dashboard.incident-coverage', [], false),
             'isBranchAdmin' => $isBranchAdmin,
             'branchAdminId' => $isBranchAdmin ? $user->branch_id : null,
             'serviceAreaStatusGroups' => $serviceAreaStatusGroups,
@@ -123,6 +122,49 @@ class AdminDashboardService
             'regions' => Branch::query()->whereNotNull('region')->distinct()->orderBy('region')->pluck('region'),
             'branches' => Branch::query()->orderBy('region')->orderBy('name')->get(),
         ];
+    }
+
+    /**
+     * Hitungan incident yang belum memiliki LOP untuk widget dashboard.
+     * Dipanggil asinkron dan di-cache agar scan tabel ticket eksternal tidak
+     * memperlambat login/dashboard.
+     *
+     * @return array{available: bool, branch: array<int, int>, service_area: array<int, int>, checked_at: string}
+     */
+    public function incidentCoverage(User $user): array
+    {
+        $cacheKey = $this->incidentCoverageCacheKey($user);
+        $cached = Cache::get($cacheKey);
+        if (is_array($cached)) {
+            return $cached;
+        }
+
+        $counts = $this->ticketCoverage->withoutExcludeCountsByLocation($user);
+        $payload = [
+            'available' => $counts !== null,
+            'branch' => $counts['branch'] ?? [],
+            'service_area' => $counts['service_area'] ?? [],
+            'checked_at' => now()->toIso8601String(),
+        ];
+
+        // Kegagalan sumber tiket hanya di-cache sebentar agar bisa dicoba lagi.
+        Cache::put($cacheKey, $payload, $counts === null ? now()->addMinute() : now()->addMinutes(5));
+
+        return $payload;
+    }
+
+    private function incidentCoverageCacheKey(User $user): string
+    {
+        $user->loadMissing('serviceAreas');
+        $scope = implode('|', [
+            $user->admin_scope_type?->value ?? '',
+            $user->area_id ?? '',
+            $user->region_id ?? '',
+            $user->branch_id ?? '',
+            $user->serviceAreas->pluck('id_service_area')->sort()->implode(','),
+        ]);
+
+        return 'dashboard:incident-coverage:v1:'.sha1($scope);
     }
 
     public function monitoringSummary(User $user, array $filters): array
@@ -232,7 +274,7 @@ class AdminDashboardService
         return $query;
     }
 
-    private function matrixRegions(Builder $query, User $user, array $filters, array $incidentCounts): array
+    private function matrixRegions(Builder $query, User $user, array $filters): array
     {
         $aggregates = (clone $query)
             ->leftJoin('branches as matrix_branches', 'matrix_branches.id_branch', '=', 'qe_lops.branch_id')
@@ -291,8 +333,8 @@ class AdminDashboardService
 
         return $branchRecords
             ->groupBy('region')
-            ->map(function ($branches, string $region) use ($counts, $programCases, $incidentCounts): array {
-                $branchRows = $branches->map(function (array $branch) use ($counts, $programCases, $incidentCounts): array {
+            ->map(function ($branches, string $region) use ($counts, $programCases): array {
+                $branchRows = $branches->map(function (array $branch) use ($counts, $programCases): array {
                     $programRows = $programCases->map(function (ProgramType $program) use ($branch, $counts): array {
                         $pipeline = collect(LopStatus::cases())->mapWithKeys(function (LopStatus $status) use ($branch, $program, $counts): array {
                             return [$status->value => (int) ($counts[$branch['name']][$program->value][$status->value]['total'] ?? 0)];
@@ -308,7 +350,7 @@ class AdminDashboardService
                     return [
                         'id' => $branch['id'],
                         'name' => $branch['name'],
-                        'without_exclude' => $branch['id'] === null ? null : (int) ($incidentCounts[$branch['id']] ?? 0),
+                        'without_exclude' => null,
                         'summary' => $this->summarizeMatrixRows($programRows),
                         'program' => $programRows,
                     ];

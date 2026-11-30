@@ -56,9 +56,10 @@
                                 </span>
                             </button>
                         </td>
+                        @php($groupServiceAreaIds = collect($group['rows'])->pluck('filters.service_area_id')->filter()->values())
                         <td class="w-24 min-w-24 border-r border-amber-200 bg-amber-50/30 px-3 py-3 text-center font-extrabold tabular-nums text-amber-800 dark:border-ink-700 dark:bg-amber-950/20 dark:text-amber-200">
                             @if ($incidentCountsAvailable)
-                                {{ number_format($group['without_exclude']) }}
+                                <span data-incident-count-group data-service-areas="{{ $groupServiceAreaIds->implode(',') }}" data-incident-count-title="Total incident belum memiliki LOP dan belum di-exclude — {{ $group['name'] }}">…</span>
                             @else
                                 <span title="Data incident tidak tersedia">—</span>
                             @endif
@@ -75,11 +76,11 @@
                     @foreach ($group['rows'] as $row)
                         <tr x-show="openGroups[{{ $groupIndex }}]" x-cloak data-capture-expand class="transition hover:bg-ink-50 dark:hover:bg-ink-800/40">
                             <td class="sticky left-0 z-10 whitespace-nowrap border-r border-ink-100 bg-white px-5 py-3 font-semibold text-ink-600 dark:border-ink-800 dark:bg-ink-900 dark:text-ink-300"><span class="mr-2 text-ink-300 dark:text-ink-700">•</span>{{ $row['label'] }}</td>
-                            <td class="w-24 min-w-24 border-r border-amber-200 bg-amber-50/15 px-3 py-3 text-center font-semibold tabular-nums dark:border-ink-700 dark:bg-amber-950/5 {{ $row['without_exclude'] === 0 ? 'text-ink-300 dark:text-ink-600' : 'text-amber-800 dark:text-amber-200' }}">
+                            <td data-incident-count-cell class="w-24 min-w-24 border-r border-amber-200 bg-amber-50/15 px-3 py-3 text-center font-semibold tabular-nums text-amber-800 dark:border-ink-700 dark:bg-amber-950/5 dark:text-amber-200">
                                 @if ($incidentCountsAvailable && ! empty($row['filters']['service_area_id']))
-                                    <a href="{{ route('incident-monitoring.tickets', ['branch' => $branchAdminId, 'service_area' => $row['filters']['service_area_id'], 'usage' => 'without_lop']) }}" title="Buka incident belum memiliki LOP dan belum di-exclude — {{ $row['label'] }}" class="tabular-nums hover:underline focus:outline-none focus-visible:rounded focus-visible:ring-2 focus-visible:ring-amber-500/40">{{ number_format($row['without_exclude']) }}</a>
+                                    <a href="{{ route('incident-monitoring.tickets', ['branch' => $branchAdminId, 'service_area' => $row['filters']['service_area_id'], 'usage' => 'without_lop']) }}" data-incident-count-service-area="{{ $row['filters']['service_area_id'] }}" data-incident-count-title="Buka incident belum memiliki LOP dan belum di-exclude — {{ $row['label'] }}" title="Memuat data incident — {{ $row['label'] }}" class="tabular-nums hover:underline focus:outline-none focus-visible:rounded focus-visible:ring-2 focus-visible:ring-amber-500/40">…</a>
                                 @elseif ($incidentCountsAvailable)
-                                    {{ number_format($row['without_exclude']) }}
+                                    <span title="Incident tanpa Service Area terdata">0</span>
                                 @else
                                     <span title="Data incident tidak tersedia">—</span>
                                 @endif

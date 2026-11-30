@@ -30,6 +30,11 @@ class AdminDashboardTest extends TestCase
         $this->actingAs($superAdmin)->get(route('dashboard'))->assertOk();
         $this->actingAs($technician)->get(route('dashboard'))->assertForbidden();
         $this->actingAs($manager)->get(route('dashboard'))->assertForbidden();
+
+        $this->actingAs($technician)->getJson(route('dashboard.incident-coverage'))->assertForbidden();
+        $this->actingAs($manager)->getJson(route('dashboard.incident-coverage'))->assertForbidden();
+        $this->actingAs($admin)->getJson(route('dashboard.incident-coverage'))->assertOk();
+        $this->actingAs($superAdmin)->getJson(route('dashboard.incident-coverage'))->assertOk();
     }
 
     public function test_admin_dashboard_contains_all_lops_from_their_branch_only(): void
@@ -359,7 +364,7 @@ class AdminDashboardTest extends TestCase
             ->assertSee("dashboardRegionCapture('REGION BALNUS')", false)
             ->assertSee('data-capture-ignore', false)
             ->assertSee('data-capture-full-label', false)
-            ->assertSee('whitespace-nowrap text-[9px] font-semibold text-ink-500', false)
+            ->assertSee('mt-0.5 text-[9px] font-semibold text-emerald-600 dark:text-emerald-400', false)
             ->assertSeeInOrder(['Ringkasan performa', 'region-image-format-0'], false)
             ->assertSee('Capture', false)
             ->assertSee('JPG / JPEG', false);
@@ -413,18 +418,50 @@ class AdminDashboardTest extends TestCase
             ->assertDontSee('border-t-4 border-t-violet-500 border-r-2 border-r-violet-200')
             ->assertDontSee('border-t-4 border-t-emerald-500 border-r-2 border-r-emerald-200')
             ->assertSee('href="'.str_replace('&', '&amp;', route('incident-monitoring.tickets', ['branch' => $branch->id_branch, 'service_area' => $serviceArea->id_service_area, 'usage' => 'without_lop'])).'"', false)
+            ->assertSee('data-incident-count-service-area="'.$serviceArea->id_service_area.'"', false)
+            ->assertSee('data-incident-count-group', false)
             ->assertViewHas('incidentCountsAvailable', true)
+            ->assertViewHas('incidentCoverageEndpoint', route('dashboard.incident-coverage', [], false))
             ->assertViewHas('serviceAreaStatusGroups', function (array $groups): bool {
                 $unmapped = collect($groups)->firstWhere('name', 'STO BELUM TERDATA');
                 $sdaArea = collect($groups)->firstWhere('name', 'SDA-AREA');
 
-                return $sdaArea['without_exclude'] === 1
+                return $sdaArea['without_exclude'] === null
                     && $sdaArea['summary']['sdh_close'] === 0
                     && $sdaArea['summary']['blm_close'] === 0
                     && $unmapped['count'] === 0
                     && $unmapped['unmapped_lops'] === 1;
             })
             ->assertViewHas('matrixRegions', []);
+    }
+
+    public function test_incident_coverage_endpoint_returns_without_exclude_counts_by_branch_and_service_area(): void
+    {
+        $this->fakeIncidentTickets([]);
+        $branch = Branch::create(['code' => 'SDA', 'name' => 'SIDOARJO', 'region' => 'REGION JATIM']);
+        $serviceArea = ServiceArea::create(['workzone' => 'SDA-AREA', 'name' => 'SDA-AREA', 'branch_id' => $branch->id_branch]);
+        $admin = User::factory()->role(UserRole::ADMIN->value)->create(['branch_id' => $branch->id_branch]);
+
+        foreach (['INC-OPEN', 'INC-USED', 'INC-EXCLUDED'] as $incident) {
+            DB::connection('mysql_dompis')->table('ticket')->insert([
+                'incident' => $incident,
+                'jenis_tiket_2' => 'GAMAS GPON',
+                'workzone' => 'SDA-AREA',
+                'reported_date' => now('Asia/Jakarta')->toDateString(),
+            ]);
+        }
+        $this->makeLop($admin, 'INC-USED', 'SIDOARJO');
+        IncidentExclude::create([
+            'incident' => 'INC-EXCLUDED',
+            'keterangan_exclude' => 'non_material',
+            'created_by' => $admin->id_user,
+        ]);
+
+        $this->actingAs($admin)->getJson(route('dashboard.incident-coverage'))
+            ->assertOk()
+            ->assertJsonPath('available', true)
+            ->assertJsonPath('branch.'.$branch->id_branch, 1)
+            ->assertJsonPath('service_area.'.$serviceArea->id_service_area, 1);
     }
 
     private function makeLop(
