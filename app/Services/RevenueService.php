@@ -370,7 +370,7 @@ class RevenueService
     {
         $segments = [];
         $boqValue = $this->boqValueSql();
-        $lops = $this->withBoq($query)
+        $lops = $this->withBoq($query, includeActual: false)
             ->where('qe_lops.program_type', '!=', ProgramType::RECOVERY->value)
             ->select(['qe_lops.id_qe_lops', 'qe_lops.segment'])
             ->selectRaw("{$boqValue} as plan_value")
@@ -407,13 +407,17 @@ class RevenueService
         ]);
     }
 
-    private function withBoq(Builder $query): Builder
+    private function withBoq(Builder $query, bool $includeActual = true): Builder
     {
+        // Push the user's scope and filters inside the expensive aggregates.
+        // Filtering only the outer query still aggregates the entire database.
+        $lopIds = (clone $query)->reorder()->select('qe_lops.id_qe_lops')->toBase();
         $usage = DB::table('qe_material_reservation_items as usage_items')
             ->join('qe_material_reservations as usage_reservations', 'usage_reservations.id_reservation', '=', 'usage_items.reservation_id')
             ->leftJoin('designators as usage_designators', 'usage_designators.id_designator', '=', 'usage_items.designator_id')
             ->leftJoin('designator_types as usage_types', 'usage_types.id_designator_type', '=', 'usage_designators.designator_type_id')
             ->whereNull('usage_reservations.deleted_at')
+            ->whereIn('usage_reservations.qe_lop_id', $lopIds)
             ->whereRaw("COALESCE(UPPER(usage_types.code), 'MATERIAL') IN ('MATERIAL', 'JASA')")
             ->select(['usage_reservations.qe_lop_id', 'usage_items.designator_id', 'usage_items.qty_actual', 'usage_designators.code']);
         $eligible = $this->eligibleTypeSql('item_lops.budget_type', 'value_boq_items.type');
@@ -425,18 +429,37 @@ class RevenueService
             ->select('value_boq_items.qe_boq_id')
             ->selectRaw('COUNT(value_boq_items.id_boq_item) as raw_item_count')
             ->selectRaw("SUM(CASE WHEN {$eligible} THEN value_boq_items.total_price ELSE 0 END) as item_total")
-            ->selectRaw("SUM(CASE WHEN {$eligible} THEN COALESCE(value_usage.qty_actual, value_boq_items.qty) * value_boq_items.unit_price ELSE 0 END) as actual_total")
+            ->whereIn('item_lops.id_qe_lops', $lopIds)
             ->whereNull('value_boq_items.deleted_at')->whereNull('item_boqs.deleted_at')->whereNull('item_lops.deleted_at')
             ->groupBy('value_boq_items.qe_boq_id');
+        if ($includeActual) {
+            $itemTotals->selectRaw("SUM(CASE WHEN {$eligible} THEN COALESCE(value_usage.qty_actual, value_boq_items.qty) * value_boq_items.unit_price ELSE 0 END) as actual_total");
+        }
+
+        $query->leftJoin('qe_boqs as revenue_boqs', function ($join): void {
+            $join->on('revenue_boqs.qe_lop_id', '=', 'qe_lops.id_qe_lops')
+                ->whereNull('revenue_boqs.deleted_at');
+        })->leftJoinSub($itemTotals, 'revenue_item_totals', function ($join): void {
+            $join->on('revenue_item_totals.qe_boq_id', '=', 'revenue_boqs.id_boq');
+        });
+        // Keep the existing snapshot/usage matching semantics for Plan, but
+        // skip the additional extra-usage/pricing aggregate for segment trend.
+        if (! $includeActual) {
+            return $query;
+        }
         $referencePackageId = $this->boqValues->referencePackageId() ?? 0;
         $package5Id = $this->regionalPackages->package5()?->id_package ?? 0;
         $package10Id = $this->regionalPackages->package10()?->id_package ?? 0;
+        $package12Id = $this->regionalPackages->package12()?->id_package ?? 0;
         $regionalPackageSql = "CASE
             WHEN UPPER(REPLACE(COALESCE(value_branches.region, ''), ' ', '')) LIKE '%JATIM%'
                 OR UPPER(REPLACE(COALESCE(value_branches.region, ''), ' ', '')) LIKE '%JAWATIMUR%'
                 OR UPPER(REPLACE(COALESCE(value_branches.region, ''), ' ', '')) LIKE '%JATENGDIY%'
                 OR UPPER(REPLACE(COALESCE(value_branches.region, ''), ' ', '')) LIKE '%JAWATENGAHDIY%'
                 THEN COALESCE(NULLIF({$package5Id}, 0), value_lops.package_id, NULLIF({$referencePackageId}, 0))
+            WHEN UPPER(REPLACE(COALESCE(value_branches.region, ''), ' ', '')) LIKE '%BALNUS%'
+                AND (UPPER(value_branches.name) LIKE '%FLORES%' OR UPPER(value_branches.name) LIKE '%KUPANG%' OR UPPER(value_branches.name) LIKE '%MATARAM%')
+                THEN COALESCE(NULLIF({$package12Id}, 0), value_lops.package_id, NULLIF({$referencePackageId}, 0))
             WHEN UPPER(REPLACE(COALESCE(value_branches.region, ''), ' ', '')) LIKE '%BALNUS%'
                 THEN COALESCE(NULLIF({$package10Id}, 0), value_lops.package_id, NULLIF({$referencePackageId}, 0))
             ELSE COALESCE(value_lops.package_id, NULLIF({$referencePackageId}, 0))
@@ -483,14 +506,10 @@ class RevenueService
                 ->whereRaw($this->eligibleTypeSql('value_lops.budget_type', 'covered_items.type'))->whereRaw($coveredBase))
             ->whereNull('value_reservations.deleted_at')
             ->whereNull('value_lops.deleted_at')
+            ->whereIn('value_lops.id_qe_lops', $lopIds)
             ->groupBy('value_reservations.qe_lop_id');
 
-        return $query->leftJoin('qe_boqs as revenue_boqs', function ($join): void {
-            $join->on('revenue_boqs.qe_lop_id', '=', 'qe_lops.id_qe_lops')
-                ->whereNull('revenue_boqs.deleted_at');
-        })->leftJoinSub($itemTotals, 'revenue_item_totals', function ($join): void {
-            $join->on('revenue_item_totals.qe_boq_id', '=', 'revenue_boqs.id_boq');
-        })->leftJoinSub($reservationTotals, 'revenue_reservations', function ($join): void {
+        return $query->leftJoinSub($reservationTotals, 'revenue_reservations', function ($join): void {
             $join->on('revenue_reservations.qe_lop_id', '=', 'qe_lops.id_qe_lops');
         });
     }

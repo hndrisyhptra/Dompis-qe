@@ -160,7 +160,7 @@ class LopPermissionTest extends TestCase
             'branch_id' => $sdaBranch->id_branch,
         ]);
 
-        QeLop::create([
+        $lopAdminA = QeLop::create([
             'incident' => 'LOP-ADMIN-A', 'nama_lop' => 'Project Admin A',
             'program_type' => 'recovery', 'status_lop' => 'draft', 'branch' => 'SIDOARJO',
             'created_by' => $adminA->id_user,
@@ -184,8 +184,9 @@ class LopPermissionTest extends TestCase
             ->assertSee('LOP-ADMIN-A')
             ->assertDontSee('LOP-ADMIN-B')
             ->assertSee('Assign')
-            ->assertSee('Teknisi Modal Test')
             ->assertSee('Input LOP Baru');
+
+        $this->get(route('lop.modal', [$lopAdminA, 'assign']))->assertOk()->assertSee('Teknisi Modal Test');
 
         $this->actingAs($superAdmin)
             ->get(route('lop.index'))
@@ -218,8 +219,8 @@ class LopPermissionTest extends TestCase
             ->assertSee('Detail LOP')
             ->assertSee('Reassign Teknisi')
             ->assertSee('Tracking Riwayat')
-            ->assertSee('Review Evidence')
-            ->assertSee('Hapus Assignment');
+            ->assertSee('Review Evidence');
+        $this->get(route('lop.modal', [$lop, 'assign']))->assertOk()->assertSee('Hapus Assignment');
     }
 
     public function test_super_admin_can_assign_any_lop_and_admin_can_assign_within_branch(): void

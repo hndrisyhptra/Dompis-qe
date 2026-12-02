@@ -30,7 +30,7 @@ class UserController extends Controller
     {
         $this->authorize('viewAny', User::class);
 
-        $query = User::query()->with(['role', 'area', 'region', 'branch', 'serviceAreas']);
+        $query = User::query()->with(['role', 'area', 'region', 'branch', 'serviceArea', 'serviceAreas']);
 
         if ($search = $request->string('q')->trim()->value()) {
             $query->where(function ($q) use ($search) {
@@ -97,6 +97,14 @@ class UserController extends Controller
         return view('users.edit', array_merge($this->formOptions(), ['user' => $user]));
     }
 
+    public function editModal(User $user): View
+    {
+        $this->authorize('update', $user);
+        $user->loadMissing('serviceAreas');
+
+        return view('users._edit-modal', [...$this->formOptions(), 'user' => $user]);
+    }
+
     public function update(UpdateUserRequest $request, User $user): RedirectResponse
     {
         $this->userService->update($user, $request->validated(), $request->user());
@@ -154,9 +162,11 @@ class UserController extends Controller
 
     private function formOptions(): array
     {
+        $roles = Role::whereIn('code', array_column(UserRole::cases(), 'value'))->orderBy('name')->get();
+
         return [
-            'roles' => Role::whereIn('code', array_column(UserRole::cases(), 'value'))->orderBy('name')->get(),
-            'adminRoleId' => Role::query()->where('code', UserRole::ADMIN->value)->value('id'),
+            'roles' => $roles,
+            'adminRoleId' => $roles->firstWhere('code', UserRole::ADMIN->value)?->getKey(),
             'scopeTypes' => AdminScopeType::cases(),
             'areas' => Area::query()->where('is_active', true)->orderBy('name')->get(),
             'regions' => Region::query()->with('area')->where('is_active', true)->orderBy('name')->get(),

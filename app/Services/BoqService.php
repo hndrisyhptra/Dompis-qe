@@ -41,10 +41,18 @@ class BoqService
             }
             $boq = QeBoq::withTrashed()->firstOrNew(['qe_lop_id' => $lop->id_qe_lops]);
             $before = $boq->exists ? $this->snapshot($boq->load('items')) : null;
-            $existingItems = collect($before['items'] ?? [])->keyBy('designator_id');
-            $legacyServices = $existingItems->filter(fn (array $item) => mb_strtoupper($item['type']) === 'JASA'
-                && ! $lop->allowsNewBoqType($item['type'])
-                && ReservedDesignatorRules::fixedActual($item['code'] ?? null));
+            // Preserve the complete stored item, not the compact audit-history
+            // snapshot. Its payload must match normalized INSERT columns and
+            // must not read today's master description/price for legacy rows.
+            $legacyServices = $boq->items->filter(fn ($item) => mb_strtoupper($item->type) === 'JASA'
+                && ! $lop->allowsNewBoqType($item->type)
+                && ReservedDesignatorRules::fixedActual($item->designator_code))
+                ->map(fn ($item): array => [
+                    'designator_id' => $item->designator_id, 'designator_code' => $item->designator_code,
+                    'item_name' => $item->item_name, 'unit' => $item->unit, 'type' => mb_strtoupper($item->type),
+                    'qty' => (float) $item->qty, 'unit_price' => (float) $item->unit_price,
+                    'total_price' => (float) $item->total_price,
+                ])->keyBy('designator_id');
             $eligible = [];
             $excluded = [];
 

@@ -91,8 +91,8 @@
                                 @if($lop->boq)
                                     <span class="text-sm font-semibold text-ink-800 dark:text-ink-100">{{ $lop->boq->item_count }} item</span>
                                     <span class="mt-0.5 block text-xs text-ink-500 dark:text-ink-400">BOQ Plan</span>
-                                @elseif($lop->materialReservation?->items->isNotEmpty())
-                                    <span class="text-sm font-semibold text-ink-800 dark:text-ink-100">{{ $lop->materialReservation->items->count() }} item</span>
+                                @elseif(($lop->materialReservation?->items_count ?? 0) > 0)
+                                    <span class="text-sm font-semibold text-ink-800 dark:text-ink-100">{{ $lop->materialReservation->items_count }} item</span>
                                     <span class="mt-0.5 block text-xs text-ink-500 dark:text-ink-400">Reservasi Teknisi</span>
                                 @else
                                     <span class="text-xs text-ink-400">Belum ada</span>
@@ -127,7 +127,7 @@
 
                             <div x-show="detail" x-cloak @keydown.escape.window="detail=false" class="fixed inset-0 z-90 flex items-end justify-center bg-ink-950/60 p-2 sm:items-center sm:p-4" @click.self="detail=false">
                                 @php
-                                    $detailBoqCount = $lop->boq?->item_count ?? $lop->materialReservation?->items->count() ?? 0;
+                                    $detailBoqCount = $lop->boq?->item_count ?? $lop->materialReservation?->items_count ?? 0;
                                     $detailBoqTotal = $lop->boq?->grand_total;
                                 @endphp
                                 <section role="dialog" aria-modal="true" aria-labelledby="lop-detail-title-{{ $lop->id_qe_lops }}" class="flex max-h-[94vh] w-full max-w-4xl flex-col overflow-hidden rounded-xl border border-ink-200 bg-white shadow-2xl dark:border-ink-700 dark:bg-ink-900">

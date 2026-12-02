@@ -65,7 +65,7 @@ class TicketExcludeMonitoringService
         $excluded = DB::table('incident_excludes')->get(['incident', 'keterangan_exclude'])
             ->mapWithKeys(fn ($row) => [$this->coverage->normalize($row->incident) => $row->keterangan_exclude])->all();
         $lopOccupancy = [];
-        foreach (QeLop::withTrashed()->select(['id_qe_lops', 'incident'])->toBase()->cursor() as $lop) {
+        foreach (QeLop::withTrashed()->whereNotNull('incident')->select(['id_qe_lops', 'incident'])->toBase()->cursor() as $lop) {
             $incident = $this->coverage->normalize($lop->incident);
             if ($incident !== '') {
                 $lopOccupancy[$incident] = ['id' => (int) $lop->id_qe_lops, 'usage' => 'with_lop'];
@@ -156,10 +156,12 @@ class TicketExcludeMonitoringService
             try {
                 [$base, $reportedDate] = $this->coverage->sourceQuery($filters, $selectedAreas, $restricted);
                 [$classification, $bindings] = $this->classification($included, $buckets);
-                $groups = (clone $base)->select('jenis_tiket_2')
+                $groupQuery = (clone $base)->select('jenis_tiket_2')
                     ->selectRaw('UPPER(TRIM(workzone)) AS normalized_workzone')
                     ->selectRaw("{$classification} AS exclude_bucket, COUNT(*) AS total", $bindings)
-                    ->groupBy('normalized_workzone', 'jenis_tiket_2', 'exclude_bucket')->get();
+                    ->groupBy('normalized_workzone', 'jenis_tiket_2', 'exclude_bucket');
+                $snapshot = $this->coverage->groupedSnapshot($groupQuery);
+                $groups = $snapshot['rows'];
                 foreach ($groups as $group) {
                     $key = $rowByWorkzone[$group->normalized_workzone ?? ''] ?? 'unmapped';
                     $matrixRows[$key] ??= [...$this->emptyRow(
@@ -252,10 +254,13 @@ class TicketExcludeMonitoringService
                     $query->whereNotIn(DB::raw('UPPER(TRIM(incident))'), array_keys($excluded));
                     $query->whereNotIn(DB::raw('UPPER(TRIM(incident))'), $included);
                 }
-                $detailTotal = $query->count();
-                $rawTickets = $query->select(['id_ticket', 'incident', 'jenis_tiket_2', 'workzone'])
-                    ->selectRaw("{$reportedDate} AS reported_day")->orderByDesc('id_ticket')->forPage($page, 25)->get();
-                $checkedAt = now('Asia/Jakarta');
+                // The matrix already partitions every matching ticket by all
+                // detail dimensions. Sum those groups instead of scanning the
+                // external source a third time just for pagination COUNT(*).
+                $detailTotal = $this->detailGroupCount($groups, $filters, $rowByWorkzone, $regionByWorkzone, $rowGroups, $groupByBranch);
+                $rawTickets = $this->coverage->readSource($query->select(['id_ticket', 'incident', 'jenis_tiket_2', 'workzone'])
+                    ->selectRaw("{$reportedDate} AS reported_day")->orderByDesc('id_ticket')->forPage($page, 25));
+                $checkedAt = Carbon::parse($snapshot['checked_at']);
                 [$manualLopRows, $manualLopTotal] = $this->manualLopCounts(
                     $user, $filters, $areas, $selectedAreas, $context['selectedBranches'], $branchesById,
                     $matrixRows, $groupByBranch, $groupBySto,
@@ -467,6 +472,44 @@ class TicketExcludeMonitoringService
         }
 
         return $included === [] && $buckets === [] ? ["'not_excluded'", []] : [$sql." ELSE 'not_excluded' END", $bindings];
+    }
+
+    private function detailGroupCount(Collection $groups, array $filters, array $rowByWorkzone, array $regionByWorkzone, array $rowGroups, bool $groupByBranch): int
+    {
+        return (int) $groups->filter(function ($group) use ($filters, $rowByWorkzone, $regionByWorkzone, $rowGroups, $groupByBranch): bool {
+            $zone = $group->normalized_workzone;
+            $row = $rowByWorkzone[$zone ?? ''] ?? null;
+            $unknown = $zone === null || ! array_key_exists($zone, $rowByWorkzone);
+            if ($filters['matrix_region'] !== '') {
+                $matches = $row === $filters['matrix_region']
+                    || ($groupByBranch && ($regionByWorkzone[$zone ?? ''] ?? '') === $filters['matrix_region']);
+                $unmappedFilter = $filters['matrix_region'] === 'unmapped'
+                    || ($groupByBranch && $filters['matrix_region'] === 'region:unmapped');
+                if (! $matches && ! ($unmappedFilter && $unknown)) {
+                    return false;
+                }
+            }
+            if ($filters['matrix_group'] !== '') {
+                $matches = $filters['matrix_group'] === self::UNMAPPED_GROUP
+                    ? $unknown : ($rowGroups[$row ?? ''] ?? '') === $filters['matrix_group'];
+                if (! $matches) {
+                    return false;
+                }
+            }
+            if ($filters['detail_kind'] !== '' && $this->coverage->ticketKind($group->jenis_tiket_2) !== $filters['detail_kind']) {
+                return false;
+            }
+            if ($filters['reason'] !== '') {
+                return $group->exclude_bucket === $filters['reason'];
+            }
+
+            return match ($filters['exclude_state']) {
+                'included', 'not_excluded' => $group->exclude_bucket === $filters['exclude_state'],
+                'mapping' => $group->exclude_bucket !== 'not_excluded',
+                'excluded' => ! in_array($group->exclude_bucket, ['included', 'not_excluded'], true),
+                default => true,
+            };
+        })->sum('total');
     }
 
     private function emptyRow(string $key, string $label, array $reasons, ?string $group = null): array

@@ -1,11 +1,15 @@
 # Paket Handover Dompis QE
 
-Terakhir diaudit: **27 Oktober 2026**
+Terakhir diaudit: **2 Desember 2026**
 Repository: `hndrisyhptra/dompis-qe`
 Branch aktif: `collab/import-LOP-import-BOQ`
-HEAD dasar saat audit terbaru: `8c8ebaf` (`feat: penambahan material lainnya di BA Bongkar`)
+HEAD dasar: `fc076c4bb67d3dae25a2fa5e94dd637aba96ca67` (`fix: lazy-load widget ticket coverage + cache for dashboard and timeout koneksi mysql_dompis`), ditambah optimasi worktree 2 Desember yang belum di-commit (7.87–7.88).
 
 Dokumen ini adalah titik awal untuk melanjutkan Dompis QE dari akun Codex lain. Kondisi Git, database, dan server tetap harus diperiksa ulang pada awal setiap sesi karena dapat berubah setelah tanggal audit.
+
+**Cara membaca kondisi terkini:** bagian 2, 4, 6, 7.87–7.88, 8, dan 9 diselaraskan dengan worktree terbaru. Bagian 7.1–7.86 dan 13–15 adalah catatan historis; istilah “belum di-commit”, hasil test, serta status migration lokal di sana berlaku pada tanggal catatan. Audit 1 Desember hanya mengubah dokumentasi. Task 2 Desember mengoptimalkan source aplikasi dan menambah regression test, tanpa migration/backfill atau perubahan data operasional.
+
+**Status audit:** aplikasi belum dapat dinyatakan seluruhnya lolos verifikasi. Optimasi lintas menu dijelaskan pada 7.87–7.88. Cache widget lintas scope, fallback Revenue Paket-12, payload simpan BOQ OPEX legacy dan konfigurasi queue BOQ telah diperbaiki di worktree dengan regression test. Kegagalan baseline test masih terbuka. Metadata lokal dapat diperiksa read-only: tabel sumber `ticket` MariaDB tidak memiliki indeks. Kondisi produksi, worker dan ledger migration belum disimpulkan dari metadata lokal.
 
 ## 1. Ringkasan Eksekutif
 
@@ -42,10 +46,14 @@ Stack utama:
 ### 2.1 Branch dan sinkronisasi remote
 
 - Branch lokal dan remote kerja: `collab/import-LOP-import-BOQ`.
-- HEAD lokal saat task Matrix Program per scope berada di commit `afee345`; periksa ulang posisi remote sebelum pull/push.
+- HEAD lokal saat audit 1 Desember 2026 berada di `fc076c4`; ada 61 commit sejak baseline pembahasan `60c36c6` (19 Oktober). Remote tidak di-fetch pada audit ini; sinkronisasi dengan GitHub/server tidak disimpulkan dari tracking ref lokal.
 - Jangan berpindah ke `main` untuk melanjutkan pekerjaan sebelum memastikan commit branch tersebut sudah di-merge atau memang sengaja ditinggalkan.
 
 ### 2.2 Perubahan lokal yang belum di-commit
+
+Saat mulai audit 1 Desember 2026, hanya `package-lock.json` yang sudah berubah: nama paket root `Dompis-qe` menjadi `dompis-qe`. Perubahan user ini dipertahankan. Audit menambahkan penyesuaian pada dokumen handover ini dan `AGENTS.md`; tidak mengubah source aplikasi, test repository, atau dependency. Catatan perubahan lokal di bawah adalah riwayat sesi terdahulu, bukan daftar worktree aktif.
+
+2 Desember 2026: source dan test optimasi menu (7.87) belum di-commit. Perubahan dokumentasi dari audit 1 Desember dan perubahan nama paket user dipertahankan. Tidak ada dependency baru, schema/migration baru, import nyata, restart worker, commit/push atau deployment. Build dan compiled view pengujian diarahkan ke direktori sementara, bukan aset/cache aplikasi operasional.
 
 Proyeksi BOQ dan pasangan jasa Recovery sudah masuk commit `c4cf256`; dashboard Summary berada pada `c57d6ea`, pencarian KHS pada `d307b4b`, halaman Review BOQ/stepper teknisi pada `ed123e0`. Review BOQ mobile, QE Relok Tiang, budget otomatis, Bulk Import User, dan diagnosis worker masuk commit `4cc8cf4`. Lima segmen, template Bulk LOP terbaru, hasil INCIDENT duplikat, dan artifact MainActivity masuk commit `87470d3`; guard login/logout dan pemulihan 419 sudah masuk `0840dd1`. Edit BOQ aktual, pembukaan Waiting Approval/reset Completed, dan navigasi asal sudah masuk commit `1845c0f`. Approval Saya, reminder login, badge pending, dan konfirmasi logout sudah masuk `4a1f6d8`. Password akun sendiri, scope topbar, pembatalan LOP semua status, dan Active LOP per pembuat sudah masuk `afee345`. Worktree bersih saat memulai task Matrix Program per scope. Perubahan terbaru yang belum di-commit: matrix admin per Region/Branch/STO/Program sesuai level scope, dropdown program pada tab Program, kolom Unassign serta drill-down lokasi. Tidak mengubah schema, workflow, import, atau source Android.
 
@@ -64,6 +72,23 @@ Pembaruan Monitoring Exclude 27 Oktober 2026: Capture Ticket Insera (7.72) sudah
 Pembaruan Monitoring Exclude 6 November 2026: matriks kini membagi tiket secara eksklusif dengan prioritas Sudah Include (incident memiliki LOP aktif/arsip), Sudah Exclude (tanpa LOP), lalu Belum Exclude (tanpa LOP). Drill-down Include menampilkan LOP terkait dan tidak menawarkan aksi exclude; record exclude lama pada incident yang sudah memiliki LOP tidak dihitung sebagai exclude/alasan. Regression suite `TicketExcludeMonitoringTest` lulus (18 tes). Perubahan kode belum di-commit; tidak ada migration atau perubahan data operasional.
 
 ### 2.3 Status migration lokal
+
+**Audit 1 Desember 2026:** percobaan read-only `php artisan migrate:status` dan `php artisan db:table qe_lops` tidak dapat mengakses MySQL lokal karena koneksi dibatasi (`Operation not permitted`). Ledger/schema lokal saat ini dan seluruh status produksi **belum terverifikasi**. Tidak ada migration, seeder, rollback, sinkronisasi data, atau backfill dijalankan. Pernyataan Ran/Pending di catatan tanggal lama di bawah tidak menjadi bukti status sekarang.
+
+**Pembaruan 2 Desember:** percobaan awal kembali dibatasi, kemudian akses read-only untuk metadata diizinkan. `qe_lops` lokal memiliki kolom arsip incident, AISS, reported date, capture dan BA; terdeteksi 13 indeks LOP, 8 indeks evidence, serta 3 indeks item reservasi. Sumber `mysql_dompis.ticket` merupakan BASE TABLE MariaDB 10.4.28 dengan **0 indeks**, reported_date varchar dan id_ticket int. EXPLAIN daftar menunjukkan `ALL` + `Using where; Using filesort`; estimasi lokal hanya 1 baris sehingga bukan benchmark skala produksi. SELECT dengan batas waktu MariaDB berhasil diverifikasi. Ini bukan verifikasi isi ledger, worker, database aaPanel, atau izin perubahan indeks. Tidak ada data/indeks yang diubah.
+
+File migration yang perlu dicocokkan dengan ledger sebelum deployment terbaru:
+
+- `2026_10_20_000001_create_incident_excludes_table.php`.
+- `2026_10_20_000002_add_reported_date_to_qe_lops_table.php`.
+- `2026_10_23_000001_add_ba_bongkar_to_qe_lops.php`.
+- `2026_10_23_000002_add_warehouse_role.php`, lalu `2026_10_26_000001_remove_warehouse_role.php` sesuai urutan ledger; Warehouse sudah tidak ada pada kode aktif.
+- `2026_11_05_031729_add_kuratif_to_program_type_enum_in_qe_lops_table.php` untuk program kelima.
+- `2026_11_17_000001_archive_incident_on_lop_soft_delete.php`: bukan sekadar penambahan kolom; mengarsipkan incident record soft-deleted dan mengosongkan incident aktifnya. Rollback memiliki guard ketika incident sudah digunakan ulang.
+
+Periksa juga migration lama AISS, pilihan capture, Relok Tiang, dan uraian BOQ panjang bila environment tertinggal. File migration tersedia tidak berarti migration sudah dijalankan. Command `dompis:sync-reported-date` menulis data; tiga command `dompis:activate-ba-bongkar`, `dompis:backfill-kuratif-budget`, dan `dompis:backfill-incident-excludes-for-lops` mempunyai mode dry-run default, sedangkan `--apply` mengubah data. Jangan memasukkan backfill tersebut otomatis ke deployment. Khusus backfill exclude, penerapan menghapus record exclude terkait incident ber-LOP, termasuk incident arsip; perlu tinjauan dataset dan izin tersendiri.
+
+**Riwayat audit database sebelum 1 Desember 2026:**
 
 Migration redundan untuk tabel `qe_boq_plans`, relasi `boq_plan_id`, dan kolom `file_hash` sudah dikeluarkan dari perubahan kerja. Migration `2026_10_02_000001_expand_boq_item_name_columns.php` tetap penting untuk uraian BOQ panjang.
 
@@ -170,12 +195,13 @@ Dashboard, program, master LOP/BOQ, revenue, dan approval harus memakai scope ya
 - Incident manual terformat otomatis.
 - Nama LOP dapat digenerate dari template dan formatnya dapat diatur.
 - Segment mendukung multi-select JSON.
-- Program: QE Recovery, QE Preventive, QE Relok Utilitas, QE Relok Tiang. Kode nama LOP masing-masing `QEREC`, `QEPREV`, `QEREL`, `QERELTIANG`.
+- Lima program: QE Recovery, QE Preventive, QE Relok Utilitas, QE Relok Tiang, dan QE Kuratif. Kode nama LOP masing-masing `QEREC`, `QEPREV`, `QEREL`, `QERELTIANG`, `QEKUR`.
 - Semua program mendukung 1–5 segmen pada input manual, edit, Bulk LOP, dan preview import legacy. `LopSegment::MAX_SELECTIONS` menjadi batas backend; `normalizeInput()` menerima string legacy/array serta pemisah `|`, koma, titik koma, dan label Mini OLT. Duplikasi segmen dibuang dengan urutan tetap; pilihan keenam ditolak, bukan dipotong diam-diam.
 - Budget ditentukan `ProgramType::budgetType()`: Relok Utilitas dan Kuratif CAPEX; Recovery, Preventive, dan Relok Tiang OPEX. Request/service mengabaikan budget kiriman yang bertentangan. Rule berlaku saat create/update/import LOP; record lama tidak diubah massal.
 - Bulk LOP memakai `ProgramType::fromInput()` untuk variasi huruf, spasi, underscore, hyphen, kode program, dan teks yang mengandung satu nama program. Nama tidak dikenal atau mengandung beberapa program berbeda tetap ditolak per baris.
-- `status_project`: Preventive dan kedua Relok memakai `usulan` lalu `on_going` saat assignment; Recovery menggunakan `null`.
+- `status_project`: Preventive, kedua Relok, dan Kuratif memakai `usulan` lalu `on_going` saat assignment; Recovery menggunakan `null`.
 - Data LOP mendukung detail, edit, delete terkonfirmasi, tracking, assignment/reassignment, dan laporan.
+- Delete melalui `LopService` menyimpan incident lama pada `deleted_incident`, mengosongkan `incident`, mengakhiri assignment dan melakukan soft delete. Incident kemudian dapat dipakai LOP baru. Menghapus langsung lewat model melewati aturan pengarsipan ini; gunakan service canonical dan migration arsip yang sesuai.
 
 ### 4.4 Assignment dan workflow teknisi
 
@@ -213,16 +239,18 @@ Saat Waiting Approval, Completed, atau Rejected, seluruh enam tahap tetap dapat 
 - Detail LOP dan Detail Data BOQ memisahkan tiga proyeksi: BOQ Plan dari snapshot import, BOQ Actual dari `qty_actual`, dan Sisa Material dari selisih reservasi dengan aktual.
 - Jasa pada BOQ Plan/Actual, reservasi baru, import, pilihan teknisi/admin, ekspor, dan Revenue hanya ditampilkan/diproses jika kolom `qe_lops.budget_type` bernilai CAPEX. Import BOQ OPEX yang berisi jasa ber-volume positif ditolak seluruhnya dengan error baris. Snapshot/reservasi legacy OPEX boleh tetap tersimpan, tetapi jasa tidak muncul dalam detail/proyeksi dan tidak dihitung ke nilai.
 - Pasangan `JASA` otomatis berdasarkan kode `M-...` -> `J-...` hanya berlaku untuk fallback reservasi/tambahan material Relok Utilitas. Snapshot import tetap memakai item dan harga tersimpan.
-- Untuk jasa pada LOP CAPEX, pasangan jasa biasa virtual tidak disimpan ke reservasi. Tiga jasa khusus tetap mengikuti aturan qty_actual sama dengan qty reservasi/BOQ dan evidence Progress/After sendiri. Jangan menghitung jasa yang sudah direservasi langsung sebagai pasangan otomatis kedua. Snapshot jasa OPEX legacy tidak dihapus massal, tetapi tidak ditampilkan/dihitung.
+- Pasangan jasa virtual tidak disimpan ke reservasi dan tidak menggandakan JASA yang sudah direservasi langsung. Semua item JASA yang tersimpan eksplisit pada reservasi memerlukan qty actual serta evidence Progress/After sendiri untuk completion. Nama helper `fixedActual` yang masih ada bukan bukti bahwa qty tiga jasa khusus wajib sama dengan plan: request aktual saat ini menerima bilangan bulat 0 sampai qty reservasi, dan service menyimpan aktual tersebut. Snapshot jasa OPEX legacy tidak dihapus massal, tetapi tidak ditampilkan/dihitung.
+- Penyimpanan ulang BOQ OPEX yang masih mempunyai salah satu jasa legacy khusus dapat gagal karena format payload snapshot yang dipertahankan tidak cocok dengan insert item. Masalah ini direproduksi pada audit; jangan menghapus histori jasa sebagai jalan pintas (bagian 8).
 - Qty aplikasi diperlakukan sebagai bilangan bulat meskipun beberapa kolom database masih decimal untuk kompatibilitas.
 - Harga disimpan pada snapshot BOQ; jangan menghitung ulang histori BOQ dari harga master terbaru.
 
 Pemilihan paket reservasi otomatis:
 
 - Region JATIM dan JATENG DIY -> `Paket-5`.
-- Region BALNUS -> `Paket-10`.
+- Region BALNUS: Denpasar/Bali -> `Paket-10`; Flores/Kupang/Mataram (NUSRA) -> `Paket-12`; branch BALNUS lain fallback `Paket-10`.
 - BOQ yang sudah memiliki paket tetap lebih diprioritaskan untuk workflow teknisi.
 - Implementasi ada di `RegionalPackageResolver` dan `TechnicianWorkflowService::reservationPackage()`.
+- Audit 1 Desember menemukan fallback Revenue BALNUS tidak konsisten. Perbaikan 2 Desember menyelaraskan Flores/Kupang/Mataram ke Paket-12, dengan regression nilai per scope dan retensi harga snapshot (7.87). Nilai histori snapshot tidak ditulis ulang.
 
 ### 4.6 Bulk Import LOP dan Import BOQ
 
@@ -230,13 +258,14 @@ Pemilihan paket reservasi otomatis:
 - UI menampilkan upload progress, progress job, hasil sukses/gagal, dan lima histori terakhir.
 - Bulk LOP menerima CSV/XLSX dan menggenerate nama LOP bila kosong.
 - Unduh Template LOP memakai Excel dengan sheet LOP, Panduan, Referensi Program, Segmen, Lokasi, dan Paket. CSV tetap tersedia. Referensi STO/Branch/Area mengikuti scope akun; nama/header sheet LOP dipertahankan dan dibaca meskipun pengguna menyimpan file saat sheet Panduan aktif.
-- Budget tetap otomatis: Relok Utilitas dan Kuratif CAPEX; Recovery, Preventive, dan Relok Tiang OPEX. STO wajib; Branch/Area kosong mengikuti master STO, tetapi jika diisi harus sesuai. INCIDENT duplikat melaporkan nama LOP existing/arsip, atau baris pembuatnya untuk duplikasi dalam file; identitas LOP di luar scope admin tidak ditampilkan.
+- Budget tetap otomatis: Relok Utilitas dan Kuratif CAPEX; Recovery, Preventive, dan Relok Tiang OPEX. STO wajib; Branch/Area kosong mengikuti master STO, tetapi jika diisi harus sesuai. INCIDENT yang digunakan LOP aktif ditolak dengan identitas LOP sesuai scope atau nomor baris duplikasi dalam file. Incident LOP arsip yang sudah dipindah ke `deleted_incident` dapat digunakan ulang; jangan memberlakukan larangan arsip dari aturan lama.
 - BOQ membaca nama project/LOP, header Paket-5/Paket-10, harga material/jasa, serta volume.
 - Hanya item dengan volume lebih dari nol yang disimpan/ditampilkan.
 - Import BOQ dapat membuat master designator yang belum tersedia jika data wajib lengkap.
 - Form Import BOQ hanya memiliki satu pilihan upload. Semua program disimpan ke `qe_boqs/qe_boq_items` sebagai snapshot rencana.
 - Unggah ulang membuat batch baru lalu memperbarui BOQ terkait; alur tidak memakai tabel `qe_boq_plans`, deduplikasi `file_hash`, radio target, atau checkbox replace.
-- Job `ProcessBulkLopImport` dan `ProcessBoqImport` mempunyai timeout 600 detik dan satu kali attempt.
+- Job `ProcessBulkLopImport` mempunyai timeout 600 detik, lock 660 detik, dan satu kali attempt. `ProcessBoqImport` mempunyai timeout 1.800 detik, lock 600 detik, dan satu kali attempt. Default database queue `retry_after` adalah 660 detik; ketidaksesuaian BOQ perlu diselaraskan dengan worker sebelum dianggap aman untuk file yang diproses lama (bagian 8). Nilai environment produksi belum diaudit.
+- Import BOQ OPEX dengan JASA ber-volume positif/volume invalid menolak file secara utuh. Hasil membedakan baris `failed` (invalid), `cancelled` (valid tetapi tidak disimpan karena file ditolak), dan `skipped` (misalnya volume kosong/nol). File gagal tidak boleh dilaporkan tersimpan parsial.
 - Worker produksi harus berjalan; setelah deploy gunakan `php artisan queue:restart`.
 - Import Data AISS di Bulk Import Data memperbarui `qe_lops.status_aiss` pada LOP existing tanpa mengubah status Dompis, identitas, workflow, BOQ, atau Revenue. Format ekspor: B = ID IHLD, H = NAMA PROGRAM/Nama LOP, L = STATUS (bukan O), W = INCIDENT. XLSX/XLS maksimal 10 MB/10.000 baris, header dalam 20 baris awal; sheet dicari berdasarkan header, bukan active sheet.
 - Pencocokan AISS berurutan ID IHLD → Nama LOP → Incident, exact setelah normalisasi kapitalisasi/spasi, tanpa fuzzy/pengambilan incident dari uraian. Kecocokan pertama menghentikan pencarian; kandidat ambigu, arsip, scope luar, status kosong/terlalu panjang, formula, atau tidak cocok dilewati dengan alasan. Metadata global minimal termasuk arsip hanya untuk deteksi kandidat; detail/nama LOP luar scope tidak ditampilkan. Baris valid pertama per LOP menang; unggah ulang dengan status sama tidak menulis histori tambahan.
@@ -264,17 +293,19 @@ Pemilihan paket reservasi otomatis:
 
 ### 4.8 Dashboard, program, dan Revenue Overview
 
-- Dashboard ADMIN/SUPER_ADMIN memiliki KPI serta tab Program (matrix program), Status LOP (matrix pipeline), dan Summary (monitoring harian per branch).
+- Menu dashboard ADMIN/SUPER_ADMIN kini bernama Operational Overview; route tetap `dashboard`. Tab aktif adalah Status LOP dan Summary. Tab Program terpisah dari desain lama sudah tidak ada; dropdown lima program tetap menyaring matrix/KPI.
 - Summary menyediakan tanggal monitoring WIB, enam KPI aktivitas, filter pergerakan/region/pencarian branch, accordion rincian LOP, pencarian Incident/nama LOP, dan pagination 20 LOP. Scope diterapkan kembali pada endpoint rincian.
 - Card Approval Evidence, Kesiapan Data & Penugasan, dan Prioritas Operasional dihapus dari dashboard; sudut card dashboard menggunakan `rounded-md`.
 - Matrix SUPER_ADMIN dapat dibuka per region/branch; ADMIN mengikuti scope lokasi.
-- Matrix Program ADMIN: Area per Region di Area tersebut, Region per Branch, Branch per Service Area/STO, Service Area (termasuk multi-STO) per Program. Dropdown empat program/Semua Program berada pada tab Program; filter program berlaku juga pada KPI, Matrix Status LOP, dan Summary. Assign menghitung status Assigned; Unassign setelahnya menghitung Draft/Unassigned.
-- Program Preventive dan Relok mempunyai tab Usulan/On Going; Recovery tidak memakai `status_project`.
+- Matrix mengikuti scope: Area per Region di Area tersebut, Region per Branch, Branch per Service Area/STO, Service Area (termasuk multi-STO) per Program. Assign menghitung status Assigned; Unassign menghitung Draft/Unassigned. Summary dimuat melalui endpoint ketika dibuka, bukan seluruhnya pada render awal dashboard.
+- Widget hitungan incident dimuat asinkron dengan cache sukses 5 menit/kegagalan 1 menit dan batas waktu koneksi sumber ticket. Key cache v2 sejak 2 Desember memasukkan user, role/status dan seluruh konteks lokasi termasuk fallback service_area_id, sehingga hitungan Super Admin tidak dipakai Admin tanpa scope (7.87).
+- Program Preventive, Relok, dan Kuratif mempunyai tab Usulan/On Going; Recovery tidak memakai `status_project`.
 - Revenue Overview menyediakan filter region/branch/service area/program/status, KPI plan/realisasi/gap/rasio, chart per program/branch, matrix branch per program, dan trend segmen.
-- Plan hanya dihitung untuk Preventive dan Relok.
+- Plan dihitung untuk Preventive, Relok, dan Kuratif; Recovery tidak memiliki plan.
 - Realisasi hanya dihitung untuk LOP `completed`.
 - QE Recovery tidak mempunyai plan; hanya menambah realisasi.
 - Nilai plan mengambil BOQ snapshot; data penggunaan material memakai reservasi `qty` dan `qty_actual`, dengan fallback legacy yang dijaga oleh service nilai.
+- Matrix Revenue dapat dibuka dari Branch ke Service Area, STO, lalu program. GAP dan rasio menggunakan total realisasi penuh; nilai Recovery tetap memengaruhi realisasi total. Subquery nilai kini dibatasi scope/filter sebelum agregasi, dan trend Plan melewati agregat tambahan harga/pemakaian aktual yang tidak diperlukan. Fallback paket NUSRA diselaraskan pada 7.87.
 
 ### 4.9 Laporan dan master data
 
@@ -283,6 +314,10 @@ Pemilihan paket reservasi otomatis:
 - Master Designator, Type, Category, Paket KHS, dan harga paket.
 - Ticket Segment Mapping.
 - Dark/light mode dan sidebar responsive.
+- Monitoring Incident dan Monitoring Exclude sekarang digabung di `incident-monitoring.exclusions`; route `/tickets` lama tetap kompatibel. Terdapat tiga tabel monitoring, matrix exclude, detail sel, unduhan sesuai scope/periode, serta exclude massal dengan preview maksimal 500 incident dan validasi ulang saat penerapan.
+- Filter reported date dan bulan tersedia pada monitoring saat ini. Pengelompokan mengikuti Region/Branch atau Service Area/STO sesuai scope. LOP manual `INP` hanya menambah kolom TOTAL Create LOP, bukan kategori jenis tiket sumber. Pembaruan otomatis berjalan setiap 30 detik ketika halaman terlihat, dialog tidak terbuka dan fokus tidak berada pada kontrol tabel; kegagalan mempertahankan tampilan terakhir.
+- Monitoring memakai total pagination dari grup matrix, cache agregat singkat dengan lock nonblocking, serta pembacaan sumber ber-batas waktu. Detail dan otorisasi tetap dibaca ulang. Refresh browser mempunyai deadline 25 detik dan backoff kegagalan maksimal 120 detik; tombol manual tetap bisa mencoba. Lihat konfigurasi dan batas freshness di 7.87.
+- Master Data LOP/BOQ dan halaman program/approval sudah mengalami perapian detail, pencarian/filter Service Area dan modal. Sidebar mendukung rail mode; font eksternal dihapus dan modul capture/kompresi dimuat dinamis. Ini tidak membuktikan tampilan/perangkat produksi sudah diuji.
 
 ## 5. File Utama per Domain
 
@@ -400,6 +435,19 @@ Pemilihan paket reservasi otomatis:
 - `resources/views/users/_edit-modal.blade.php`
 - `resources/views/users/_bulk-import.blade.php`
 
+### 5.7 BA Bongkar, monitoring, dan operasi data
+
+- `app/Services/BaBongkarService.php`, `app/Services/BaBongkarPdfService.php`.
+- `app/Support/BaBongkarRules.php`, `app/Support/BaImage.php`.
+- `app/Http/Controllers/BaBongkarController.php`, `app/Http/Requests/SaveBaBongkarRequest.php`.
+- `resources/views/technician/partials/ba-bongkar.blade.php`, `resources/views/ba-bongkar/`.
+- `app/Services/TicketCoverageService.php`, `app/Services/TicketExcludeMonitoringService.php`, `app/Enums/ProgramType.php`.
+- `app/Services/IncidentMonitoringService.php`, `app/Models/IncidentExclude.php`.
+- `resources/views/incident-monitoring/exclusions.blade.php`, `_ticket-monitoring-tables.blade.php`, `_monitoring-detail.blade.php`, `_realtime-content.blade.php` dalam direktori yang sama.
+- `app/Console/Commands/SyncReportedDate.php`, `ActivateBaBongkar.php`, `BackfillKuratifBudgetType.php`, `BackfillIncidentExcludesForLops.php` dalam direktori yang sama. Command apply/sync adalah operasi tulis, bukan pemeriksaan rutin.
+- `config/queue.php`, `config/database.php`: cocokkan setting runtime/worker aktual tanpa mengungkap credential.
+- `app/Console/Commands/AuditMenuPerformance.php`: `php artisan dompis:audit-performance --source` membaca indeks/EXPLAIN tanpa migration, perubahan data/cache atau credential output. Gunakan pada environment target sebelum merancang indeks.
+
 ## 6. Invariant Bisnis yang Tidak Boleh Dilanggar
 
 1. Assignment aktif berada pada `qe_lop_assignments`; jangan menambah `technician_id` ke `qe_lops`.
@@ -410,15 +458,17 @@ Pemilihan paket reservasi otomatis:
 6. Evidence rejected tidak dihitung sebagai kelengkapan workflow sampai diganti dan kembali pending/approved.
 7. Completion approval memerlukan seluruh evidence workflow yang dapat direview approved; kategori `request_letter` adalah dokumen pendukung dan tidak ikut agregat approval/progres.
 8. Scope ADMIN harus melalui `LopVisibilityService`; fallback legacy `branch`/`sto` tetap dipertahankan sampai backfill selesai.
-9. QE Recovery tidak menggunakan `status_project`; Preventive/Relok mulai sebagai `usulan` dan menjadi `on_going` saat assignment.
+9. QE Recovery tidak menggunakan `status_project`; Preventive/Relok/Kuratif mulai sebagai `usulan` dan menjadi `on_going` saat assignment.
 10. BOQ menyimpan snapshot harga dan uraian. Jangan mengganti histori BOQ dengan join harga master terkini.
 11. Realisasi Revenue hanya berasal dari LOP `completed`.
-12. JATIM/JATENG DIY menggunakan Paket-5 dan BALNUS Paket-10 untuk fallback reservasi/nilai berbasis wilayah.
+12. Resolver regional: JATIM/JATENG DIY Paket-5; BALNUS Denpasar/Bali Paket-10 dan Flores/Kupang/Mataram Paket-12 (branch BALNUS lain fallback Paket-10). Snapshot BOQ tetap diprioritaskan. Fallback Revenue NUSRA diselaraskan pada 7.87; jangan kembali memetakan seluruh BALNUS ke Paket-10.
 13. File evidence asli harus mempertahankan ekstensi/MIME; thumbnail boleh WebP.
 14. Import multi-tabel harus transactional agar kegagalan tidak meninggalkan BOQ atau LOP parsial.
-15. BOQ Plan/Actual, ekspor, dan Revenue untuk Recovery/Preventive/Relok Tiang menerima MATERIAL serta tiga jasa khusus J-CO-OF/J-Coring/J-OS-SM-1. Relok Utilitas boleh seluruh MATERIAL/JASA. Tiga jasa khusus harus eksplisit di reservasi, dengan actual = qty reservasi dan evidence Progress/After sendiri; tidak diduplikasi sebagai pasangan virtual. Data jasa historis tidak dihapus massal.
+15. Kelayakan JASA pada BOQ Plan/Actual, reservasi baru, ekspor, dan Revenue mengikuti `qe_lops.budget_type`: CAPEX boleh MATERIAL/JASA, OPEX hanya MATERIAL baru. Default program Relok Utilitas/Kuratif CAPEX; lainnya OPEX. Tiga jasa khusus tidak lagi menjadi pengecualian penambahan jasa OPEX. Data jasa historis tidak dihapus massal. Qty actual adalah integer 0 sampai qty reservasi; semua JASA yang eksplisit direservasi memerlukan actual serta evidence Progress/After. Pasangan jasa otomatis M→J hanya Relok Utilitas dan tidak boleh dihitung ganda.
 16. Capture Insera dan Capture Logic Slot Port tidak wajib untuk kelengkapan Pra/After. Jika diupload, keduanya tetap evidence reviewable, bukan dokumen exempt seperti Surat Permintaan.
 17. Tag Lokasi opsional untuk seluruh program; tanpa `qe_surveys` teknisi tetap dapat lanjut/submit/Completed jika evidence dan qty wajib lengkap. Simpan lokasi secara eksplisit tetap memerlukan pasangan koordinat numerik valid dan assignment/authorization existing. Jangan menyimpan survey dummy atau mengubah lokasi lama saat user melewatinya.
+18. Tahap 6 BA Bongkar wajib memiliki keputusan Ya/Tidak. Ya memerlukan form, foto, TTD teknisi, PDF dan review paket BA oleh Admin; Tidak tidak membuat evidence dummy. Warehouse bukan role aktif. Jangan mengubah review paket BA menjadi approve/reset foto satu per satu melalui endpoint evidence generik.
+19. Penghapusan LOP wajib melalui `LopService` agar incident diarsipkan ke `deleted_incident` dan bisa digunakan ulang; jangan menyamakan soft delete model langsung dengan pembatalan domain.
 
 Pembaruan 7.50: request lokasi yang kedua koordinatnya kosong kini diterima sebagai skip/no-op tanpa survey baru atau menghapus koordinat lama. Jika salah satu diisi, pasangan/rentang tetap wajib valid. Tempel pasangan diparse di server juga; Lanjut Progress memakai form terpisah, tidak bergantung GPS/Alpine atau validasi form lokasi.
 
@@ -1159,29 +1209,100 @@ Implementasi awal berbasis file di bagian ini telah diganti dengan workbook dari
 - Validasi input/edit/import, lookup tiket, generator nomor manual, Bulk Import LOP, Import AISS, dan pembuat nomor BOQ hanya menganggap incident milik LOP aktif sebagai terpakai. Monitoring yang membaca `withTrashed()` tetap aman karena incident pada record arsip sudah NULL. Incident lama tersedia di `deleted_incident` untuk audit.
 - Tidak ada operasi database yang dijalankan. Sebelum deploy, siapkan backup sesuai prosedur dan jalankan migration setelah perubahan siap; rollback akan berhenti jika incident arsip sudah dipakai ulang atau LOP aktif memiliki incident NULL.
 
+### 7.86 Audit penyesuaian kondisi aktual — 1 Desember 2026
+
+**Cakupan:** audit read-only source dan riwayat 61 commit sejak `60c36c6` sampai `fc076c4`, verifikasi terisolasi, serta penyesuaian `HANDOVER_DOMPIS_QE.md`/`AGENTS.md`. Source aplikasi, dependency, test repository, database operasional, dan proses worker tidak diubah. Perubahan user pada nama paket di `package-lock.json` tetap dipertahankan.
+
+Perubahan penting yang kini sudah ada pada kode:
+
+- Lima program termasuk Kuratif; default CAPEX untuk Kuratif/Relok Utilitas, OPEX untuk tiga program lain. Gate JASA memakai budget tersimpan, bukan daftar pengecualian tiga kode lama. Item JASA eksplisit memerlukan actual dan evidence sendiri.
+- Enam tahap teknisi termasuk BA Bongkar yang direview Admin; Warehouse dihapus. Capture Insera oleh admin, lokasi opsional, dan dokumen Surat Permintaan tetap mengikuti aturan scope/workflow.
+- Incident LOP soft-deleted dipindahkan ke `deleted_incident` dan bisa digunakan kembali setelah alur pengarsipan service; ada migration data untuk record lama.
+- Operational Overview memakai Status LOP/Summary dengan Summary serta widget ticket asinkron. Monitoring Incident/Exclude digabung, memiliki tiga matrix, refresh 30 detik, detail sel dan exclude massal. Revenue mempunyai drill-down Service Area/STO.
+- Data LOP/BOQ, approval, halaman program dan sidebar diperbarui; modal program memakai URL relatif dan dimuat saat diperlukan. Status “belum di-commit” pada catatan lama tidak menggambarkan HEAD ini.
+- Commit terbaru: `0fc854e` (Kuratif CAPEX/all JASA), `6a0b28d` (import BOQ OPEX atomik), `dd03761` (detail LOP/BOQ), `d40679e` (keterangan exclude dan command backfill), `be3b4cc` (picker designator), `fc076c4` (lazy widget/cache/timeout sumber).
+
+Tiga uji reproduksi tambahan di direktori sementara, menggunakan SQLite in-memory, berhasil menegaskan masalah yang dicatat pada bagian 8 (3 kasus/11 assertion). Ini **bukan** regression test yang menyatakan perilaku tersebut benar. Uji itu berada di luar repository; implementasi perbaikan berikutnya harus menambahkan regression test dengan hasil yang diharapkan pada repository.
+
+Full suite PHP selesai dengan 512 MB: 652 kasus/6.489 assertion, 615 lulus, 31 failure, 6 error. Frontend 58/65 lulus. Syntax PHP file yang berubah lulus, dan build Vite ke direktori sementara berhasil. Tidak mengubah aset `public/build` atau menghapus cache aplikasi. Read-only ledger/schema MySQL tidak dapat diakses; keadaan server, migration terpasang, backfill, worker, dan upload APK tetap belum terbukti dari audit ini.
+
+### 7.87 Optimasi menu dan query, prioritas Monitoring Incident — 2 Desember 2026
+
+User melaporkan Monitoring Incident sering lambat/timeout. Optimasi dipusatkan pada service/query dan frontend existing, dengan penjagaan scope, filter, hasil matrix dan lifecycle. Tidak ada redesign, perubahan schema, migration, penulisan data operasional atau deploy.
+
+**Monitoring Incident:**
+
+- `TicketExcludeMonitoringService` menghitung total pagination dengan menjumlah grup matrix yang sesuai filter wilayah/group/jenis/state/alasan. Satu COUNT eksternal penuh dihapus: cache kosong **3 → 2 SELECT sumber**, dan detail dengan cache hangat **3 → 1 SELECT sumber**. Tetap 25 baris per halaman; duplikasi tiket tetap dihitung sebagai baris sumber. Regression mencocokkan total dengan SQL-filtered rows untuk kombinasi scope, unknown/null/spasi STO, matrix, jenis, alasan dan status.
+- `TicketCoverageService::groupedSnapshot()` menyimpan agregat, bukan HTML/detail/hasil otorisasi. Key meliputi koneksi sumber, SQL dan binding, termasuk scope/period/search serta klasifikasi incident LOP/exclude. Perubahan LOP/exclude mengubah key langsung. Cache sukses default 20 detik, lock mencegah scan sama berjalan bersamaan. Snapshot sebelumnya disimpan maksimal 60 detik pada konfigurasi default dan hanya dipakai saat refresh lain sedang memegang lock, dengan waktu pemeriksaan asli. Saat cache kosong dan sedang diperbarui, request kedua cepat kembali sebagai sumber belum tersedia alih-alih menumpuk scan. Tidak menyajikan angka nol palsu. Kegagalan cache/lock fallback ke pembacaan fresh; kegagalan sumber tidak di-cache sebagai sukses kosong. Export tidak memakai cache agregat.
+- `readSource()` membatasi setiap SELECT sumber sesuai engine: MySQL `MAX_EXECUTION_TIME`, MariaDB `SET STATEMENT max_statement_time ... FOR SELECT`. Default 8.000 ms per statement, termasuk halaman dan chunk export; bukan deadline seluruh HTTP request dan bukan jaminan waktu koneksi. Tidak mengganti setting global atau data. Jalur MariaDB telah diuji dengan SELECT read-only pada koneksi lokal. Dukungan mengikuti [MySQL optimizer hints](https://dev.mysql.com/doc/refman/8.0/en/optimizer-hints.html) dan [MariaDB SET STATEMENT](https://mariadb.com/docs/server/reference/sql-statements/administrative-sql-statements/set-commands/set-statement).
+- `monitoringAutoRefresh` membatalkan fetch yang melewati 25 detik, melepas loading, membatalkan request saat komponen ditutup dan memakai backoff sampai 120 detik saat gagal. Tidak menumpuk refresh yang masih berjalan, tetap mempertahankan konten terakhir, dan manual refresh bisa mencoba sebelum backoff habis.
+- Konfigurasi opsional: `INCIDENT_MONITORING_CACHE_SECONDS=20` (0 menonaktifkan cache, dibatasi 0–300), `INCIDENT_MONITORING_QUERY_TIMEOUT_MS=8000` (0 memakai perilaku server, dibatasi 0–60000). Environment tidak diubah di task ini. Setelah deploy, rebuild asset dan cache config sesuai prosedur. phpunit.xml menonaktifkan cache agregat secara default; test cache mengaktifkannya eksplisit.
+
+**Menu lain:**
+
+- Approval index tidak lagi mengambil model foto/uploader/designator/reviewer untuk seluruh evidence pada 15 LOP. Daftar memakai counts existing; foto tetap dimuat pada halaman review.
+- Program, Active LOP dan dashboard/inbox teknisi memuat designator.type secara eager untuk reservasi/BOQ. Uji 10 LOP dengan item berbeda membatasi query tipe designator maksimal dua, bukan per item/LOP.
+- Editor BOQ berbagi satu katalog immutable per halaman, lookup ID memakai Map, dan pencarian menormalisasi teks sekali lalu berhenti setelah batas hasil. Rule MATERIAL/JASA, legacy, pemilihan, tambah/hapus dan konfirmasi tetap mengikuti existing.
+- Query Revenue mendorong scope dan filter ke subquery item/pemakaian, serta menghindari agregat tambahan harga/extra-usage pada trend Plan. Matching snapshot/usage existing tetap dipertahankan; harga histori tidak ditulis ulang. Fallback NUSRA Paket-12 serta key widget dashboard lintas scope diperbaiki dengan regression test.
+
+**Database dan operasi:** akses metadata read-only lokal terverifikasi (2.3). `ticket` lokal tidak punya indeks dan EXPLAIN masih membaca penuh/sort. Command baru `php artisan dompis:audit-performance --source` menampilkan indeks/EXPLAIN tanpa mengambil data tiket atau menulis schema/data/cache; sudah diuji pada lokal dan test isolated. Jalankan pada aaPanel untuk menilai kondisi server. Kandidat indeks awal nonunique `id_ticket` (pagination/order) dan `incident` (lookup langsung) memerlukan review/izin pengelola sumber. Keduanya tidak otomatis mengoptimalkan predicate TRIM/UPPER atau reported_date campuran. Jangan memakai reported_date_dt sebagai pengganti canonical hanya demi indeks. Audit ukuran/engine/duplikasi/rencana query produksi diperlukan sebelum indeks/generated column/backfill dipilih. Tidak ada migration atau DDL disiapkan/dijalankan secara otomatis.
+
+**Verifikasi:** hasil terbaru dicatat di bagian 9. `MenuPerformanceTest`, perluasan `QueryOptimizationTest`, dan frontend regression mencakup pengurangan query, ketepatan pagination, cache invalidation/expiry/scope/failure/concurrency, kedua dialek timeout, command tanpa write, N+1, perhitungan NUSRA, retensi snapshot, katalog bersama dan refresh recovery. Kecepatan riil aaPanel belum diukur; jangan menjanjikan semua timeout hilang hanya berdasarkan SQLite/local EXPLAIN kecil.
+
+### 7.88 Optimasi lanjutan lintas aplikasi — 2 Desember 2026
+
+Permintaan user dilanjutkan dari Monitoring Incident ke jalur laporan, export, import/queue, daftar LOP dan user, serta arsip foto. Perubahan tetap memakai layanan dan UI existing; tidak semua file perlu diubah untuk menurunkan beban aplikasi.
+
+- **Laporan BOQ Actual/Sisa Material:** `MaterialReportService::perLop()` melakukan pagination LOP di database sebelum mengambil item. Rekap designator dan grand total memakai aggregate SQL lintas SQLite/MySQL, dengan CASE untuk null actual dan sisa nonnegatif. Filter tanggal menjadi rentang `>= awal hari` dan `< hari berikutnya`, sehingga tidak membungkus kolom timestamp. Pencarian segmen SQLite dikelompokkan agar OR tidak melewati filter lain. Harga hanya dibaca untuk designator terkait. Harga nol, belum ada harga, actual null/nol/lebih dari qty legacy, designator diarsipkan, grand total dan batas hari dipertahankan dalam regression.
+- **Export:** `DataBoqExportService` menyiapkan harga per chunk 100 LOP selama proyeksi baris dijalankan. Laporan CSV/XLSX memakai generator baris untuk menghindari array datar tambahan; payload per-LOP print/export dan workbook Excel masih berada dalam memori. Ini belum merupakan export tak terbatas/queue export.
+- **Daftar LOP/user:** modal Detail/Tracking/Assign/Surat pada Active/History LOP dan edit User dimuat ketika diklik melalui endpoint berotorisasi, memakai URL relatif same-origin. Relasi riwayat, seluruh assignment dan katalog teknisi tidak lagi dimuat untuk setiap baris awal. Error validasi edit user tetap dapat membuka kembali dialog dengan old input. Loader menahan klik ganda, membatasi request 25 detik, melepas loading ketika gagal, dan memungkinkan retry.
+- **Data LOP:** reservasi cukup `items_count`; daftar evidence dibatasi Insera, Surat Permintaan dan dokumen BA Bongkar. Foto pekerjaan/foto BA tidak dihidrasi untuk daftar. Tautan unduh BA tetap tersedia dan detail/unduhan mengambil data lengkap sendiri.
+- **Approval/AISS/monitor antrean:** empat COUNT widget approval menjadi satu grouped aggregate, tetap dalam scope dan mengecualikan request_letter. Progress AISS memakai satu grouped COUNT menggantikan tiga COUNT; dua hitungan tabel jobs digabung tanpa mengubah arti pending/reserved.
+- **Import Excel:** reader melewati sel kosong serta selalu melepas worksheet setelah pembacaan tabel/BOQ, termasuk saat exception. Tidak mengubah parsing volume, nama project, paket, formula atau validasi atomik BOQ.
+- **Queue BOQ:** guard batch terminal, lock 1.860 detik (timeout job 1.800), `failOnTimeout`, pemeriksaan pengunggah aktif/izin saat eksekusi, dan failure callback yang tidak menimpa hasil completed/partial. `retry_after` database/redis/beanstalkd minimal 1.860; environment yang lebih kecil dikoreksi oleh config. SQS visibility harus disesuaikan di layanan terkait. Setelah deploy perlu rebuild config/restart worker dan audit timeout Supervisor/stopwaitsecs secara terpisah. Proses yang mati dapat tetap reserved hingga 31 menit; jangan menurunkan retry_after di bawah timeout demi mempercepat retry.
+- **BOQ legacy:** perbaikan payload simpan menggunakan kolom snapshot item lengkap, mempertahankan uraian/unit/harga/qty lama (termasuk qty pecahan historis), dan tidak memperbolehkan penambahan JASA OPEX. Perbaikan mencegah QueryException dan pengulangan upload/edit akibat kegagalan tersebut.
+- **Arsip evidence remote:** stream foto ke file sementara, lalu addFile ZIP; tidak lagi membaca seluruh file ke string PHP. File asli/ekstensi dipertahankan dan temporary source/ZIP parsial dibersihkan saat gagal. Perlu ruang disk sementara yang cukup; foto lokal tetap addFile langsung.
+
+Perbandingan yang dapat direproduksi pada fixture, bukan benchmark server:
+
+| Jalur | Sebelum | Sesudah |
+| --- | --- | --- |
+| Laporan per-LOP, 35 LOP × 3 item, halaman 5 LOP | 105 model item | 15 model item, grand total seluruh filter tetap sama |
+| Rekap designator, fixture sama | 105 model item | 0 model item; aggregate SQL sebelum pagination |
+| Export BOQ, 35 LOP/105 baris | Pembacaan harga per LOP | Maksimal 2 pembacaan harga pada pengujian chunk |
+| Widget approval | 4 query aggregate | 1 query aggregate |
+| COUNT status progress AISS | 3 query | 1 query |
+| Monitoring awal/detil sumber (7.87) | 3 SELECT cold | 2 cold; 1 detail warm dengan snapshot masih berlaku |
+| Form edit User per daftar 20 user | 20 dialog lengkap saat awal | Dimuat satu per satu saat diminta; form Tambah tetap tersedia |
+
+**Cakupan pemeriksaan lain:** dashboard matrix/monitoring telah memakai aggregate dan detail terpagina; Data LOP export memakai lazy chunk; CRUD Master Designator/KHS memakai pagination/eager load; import user/LOP mempertahankan katalog batch, transaksi/audit per baris dan batas input; upload evidence mempertahankan validasi, otorisasi dan alur asli/thumbnail. Tidak menghapus query yang diperlukan untuk audit, validasi atau consistency lock hanya untuk mengurangi jumlah query. Tidak ada benchmark beban simultan/volume produksi, perubahan indeks, migration, penulisan data operasional, atau restart worker dilakukan.
+
+**Verifikasi:** 67 pengujian terarah/443 assertion lulus, termasuk parity laporan, budget query, queue idempotency/izin, snapshot legacy, lazy modal/scope dan streaming foto. Full suite akhir serta frontend dicatat pada bagian 9. Pengujian lama yang mengharapkan modal inline diperbarui untuk memverifikasi trigger lazy dan response endpoint berizin; masalah baseline lain tidak ditutup dengan penggantian expectation.
+
 ## 8. Status Masalah dan Pekerjaan Belum Selesai
 
-### Prioritas tinggi
+### Prioritas tinggi — tindak lanjut audit kode dan worktree
 
-- Perbaikan URL same-origin modal Detail/Assign Program (7.80) belum di-commit/deploy. Setelah deploy, pastikan atribut `data-lazy-modal-url` menjadi path relatif dan uji buka Detail, Assign, submit assignment, serta redirect kembali dengan HTTPS.
+1. **Cache widget lintas scope: diperbaiki di worktree 7.87, belum deploy.** Key v2 memuat user, role/status dan seluruh atribut lokasi, termasuk fallback service area. Regression memastikan Super Admin dan Admin tanpa scope tidak berbagi hitungan. Bukan bukti kondisi server sudah aman sebelum kode baru dideploy.
+2. **Revenue fallback NUSRA: diperbaiki di worktree 7.87, belum deploy.** Flores/Kupang/Mataram memakai Paket-12 pada jalur reservasi tanpa snapshot. Regression membandingkan proyeksi/nilai Revenue, Admin/Super Admin, serta mempertahankan harga snapshot tersimpan. Tidak ada backfill nilai historis.
+3. **Simpan ulang BOQ OPEX dengan jasa legacy: diperbaiki di worktree 7.88, belum deploy.** Payload kini mempertahankan kolom insert lengkap dari item tersimpan, bukan DTO `snapshot()` audit yang ringkas. Regression edit MATERIAL dengan J-CO-OF legacy mempertahankan uraian/unit/qty pecahan/harga/nilai lama. Belum diverifikasi pada MySQL operasional; tidak ada penghapusan massal atau izin menambah JASA OPEX baru.
 
-- BA Bongkar terbaru mengikuti 7.64: **Warehouse sudah dihapus di kode dan MySQL lokal (batch 35)**. Produksi memerlukan commit/deployment, backup, audit ledger/akun, migration schema BA dan penghapusan role sesuai urutan ledger setelah izin database. Akun Warehouse yang masih ada harus ditangani eksplisit sebelum migration penghapusan; jangan membuat akun Warehouse baru. Jangan mengulang aktivasi/reset LOP 7.58 pada dataset yang sudah ditandai. PDF lama tetap arsip dengan layout saat dibuat; gunakan proses generate ulang yang sah bila memerlukan format terbaru.
+### Prioritas tinggi — risiko konfigurasi dan kesiapan rilis
 
-- **Migration `2026_10_20_000001_create_incident_excludes_table.php` wajib dijalankan di produksi** sebelum fitur exclude tiket (7.54) dipakai. Query `IncidentExclude` ada di luar blok `try/catch`, jadi tanpa tabel ini halaman Monitoring Ticket error 500. Sudah Ran di lokal; jalankan setelah commit siap dan backup/tag tersedia.
-- **Migration `2026_10_20_000002_add_reported_date_to_qe_lops_table.php` wajib dijalankan di produksi, diikuti `php artisan dompis:sync-reported-date`** (7.56). Tanpa kolomnya, INSERT pembuatan/edit LOP gagal (`unknown column reported_date`) sehingga seluruh workflow LOP berhenti, dan filter tanggal Data BOQ ikut error. Sudah Ran + tersinkron di lokal (12 LOP); status produksi belum diverifikasi.
-- Migration `2026_10_16_000001_add_optional_capture_choices_to_qe_lops_table.php` belum dijalankan; minta izin sebelum aktivasi penyimpanan Tidak Ada. Schema/ledger MySQL lokal dan produksi belum diverifikasi pada task ini.
-- Pastikan migration perluasan panjang uraian sudah dijalankan pada tiap environment setelah mendapat izin dan backup/tag siap.
-- Migration Relok Tiang sudah terverifikasi pada lokal (batch 17, enum empat nilai); status server produksi belum diverifikasi.
-- Jangan menambahkan kembali tabel `qe_boq_plans` atau kolom `file_hash`; keduanya tidak diperlukan oleh alur Import BOQ canonical.
-- Pastikan worker queue produksi hidup. Batch berhenti di `queued` bila worker tidak berjalan.
-- Deploy dan verifikasi perbaikan ekspor AISS tanpa template (7.35); keberhasilan di server belum dikonfirmasi.
+- **Durasi job BOQ diselaraskan di worktree 7.88; worker produksi belum diverifikasi.** Timeout job tetap 1.800 detik, lock 1.860, retry_after database/redis/beanstalkd minimal 1.860. SQS visibility, timeout worker dan Supervisor/stopwaitsecs memerlukan audit server; config cache/worker lama belum otomatis memakai perubahan ini. Tidak ada restart atau klaim proses ganda produksi sudah teratasi berdasarkan test sync.
+- **Suite belum hijau:** 37 kasus PHP bermasalah dan 7 frontend. Kelompokkan expectation lama versus regression aktif sebelum mengubah assertion; jangan melabeli seluruh kegagalan sebagai kosmetik. Kegagalan legacy Revenue dan validasi incident/program masih perlu audit terarah.
+- **Ledger/schema tidak diketahui saat ini:** cocokkan migration bagian 2.3, termasuk Kuratif, BA, arsip incident, capture, reported date, AISS dan uraian panjang. Jangan menyatakan Pending/Ran berdasarkan catatan sesi lama. Migration arsip incident mengubah data; command backfill bukan langkah deployment rutin.
+- **Worker dan server belum diaudit:** pastikan batch berpindah queued→processing→completed/failed pada environment target dengan izin pengujian operasional yang sesuai. Tidak ada restart worker atau import nyata dilakukan di audit ini.
+- **Indeks sumber Monitoring Incident:** tabel ticket lokal tidak memiliki indeks; server aaPanel belum diperiksa. Optimasi query/cache mengurangi pekerjaan berulang, tetapi cold scan predicate tanggal varchar dan UPPER/TRIM tetap berisiko pada data besar. Tinjau hasil command audit read-only di server sebelum menentukan perubahan indeks. Tidak ada DDL/migration dijalankan.
+- Jangan menambahkan kembali tabel `qe_boq_plans` atau deduplikasi `file_hash`; alur canonical tetap `qe_boqs/qe_boq_items` + reservasi actual.
 
 ### Prioritas menengah
 
-- Putuskan apakah kotak metode Revenue Overview memang harus dihapus; saat ini hanya dikomentari dan belum di-commit.
 - `MANAGER` dan `APPROVER` belum mempunyai dashboard/landing page khusus.
 - README masih didominasi boilerplate Laravel dan kalimat upload menyebut foto menjadi WebP. Implementasi aktual mempertahankan format file asli dan hanya thumbnail yang WebP.
 - Dokumentasi `CLAUDE.md` memuat beberapa rancangan awal yang sudah berubah, misalnya VIEWER versus MANAGER serta istilah step evidence lama. Gunakan code + handover ini sebagai sumber yang lebih baru.
+- Bagian historis handover dan panduan skill lama masih dapat memuat empat program, seluruh BALNUS Paket-10, serta aturan tiga jasa khusus. Gunakan aturan terkini pada bagian 4/6 dan temuan belum selesai di atas; jangan mengubah code mengikuti aturan historis tanpa audit.
+- URL same-origin modal Program sudah ada pada HEAD; verifikasi HTTPS/proxy di server tetap diperlukan. Status deployed tidak dapat disimpulkan dari tersedianya commit.
 
 ### TODO eksplisit dalam code
 
@@ -1197,17 +1318,38 @@ Implementasi awal berbasis file di bagian ini telah diganti dengan workbook dari
 
 ## 9. Status Pengujian
 
-Baseline terakhir yang diverifikasi sebelum dokumen ini dibuat:
+**Verifikasi 2 Desember 2026, optimasi worktree di atas `fc076c4`:**
 
-```text
-598 tests passed
-6774 assertions
-65 frontend tests passed
-```
+- Regression performa tahap pertama: 24 kasus/519 assertion lulus pada `MenuPerformanceTest` dan `QueryOptimizationTest`. Tahap lanjutan: 67 kasus/443 assertion lulus pada ApplicationOptimization, MaterialReport, EvidenceArchive, QueryOptimization, EvidenceWorkflow dan BulkImportAndBoq (sebagian test tumpang tindih dengan tahap pertama).
+- Frontend: 63/70 lulus, tujuh kegagalan tetap pada harness dynamic import capture dashboard yang sudah ada sebelum task. Dua regression lazy modal mencakup klik ganda, reuse, timeout, loading dan retry.
+- Vite production build dan compile Blade lulus ke direktori sementara. Tidak menimpa public/build atau compiled view operasional.
+- Metadata/EXPLAIN dan command audit lokal berhasil; SELECT ber-batas waktu MariaDB terverifikasi. Tidak ada write data/schema, migration, import operasional atau pengujian server.
 
-Test memakai SQLite `:memory:` dan queue `sync`, sehingga tidak membuktikan konfigurasi MySQL, Nginx, storage permission, atau worker produksi.
+Full suite akhir setelah 7.88: **677 test/6.963 assertion, 640 lulus, 31 failure dan 6 error** (tahap pertama 7.87: 666 test/6.887 assertion, 629 lulus). Daftar 37 test yang bermasalah sama dengan baseline 1 Desember: tidak ada kegagalan baru, tetapi tidak ada klaim seluruh suite hijau. Perbaikan cache lintas scope, NUSRA dan BOQ legacy memiliki regression baru sehingga tidak terlihat sebagai pengurangan kegagalan suite lama. Pemeriksaan formatter pada file PHP yang diubah dan `git diff --check` lulus. Kecepatan server/volume produksi belum diuji.
 
-Pemetaan test utama:
+**Hasil audit 1 Desember 2026, HEAD `fc076c4`:**
+
+| Pemeriksaan | Hasil | Batas bukti |
+| --- | --- | --- |
+| Full suite PHP, PHPUnit 11.5.56/PHP 8.5.10 | 652 test, 6.489 assertion: **615 lulus, 31 failure, 6 error**, 0 skipped | SQLite in-memory, queue sync, cache/session array; memory limit 512 MB. Batas default 128 MB sempat kehabisan memori saat ekspor Excel. |
+| Frontend `node --test tests/Frontend/*.test.mjs` | **58 lulus, 7 gagal** dari 65 | Tujuh kegagalan ada di `dashboard-region-capture.test.mjs`; harness VM tidak menyiapkan callback dynamic import modul `html-to-image` (`ERR_VM_DYNAMIC_IMPORT_CALLBACK_MISSING`). Ini belum membuktikan capture browser rusak. |
+| Reproduksi tambahan di luar repository | 3 kasus/11 assertion menegaskan masalah scope cache, payload BOQ legacy, dan paket Revenue | Menguji perilaku bermasalah saat ini; bukan regression test perbaikan. Tidak membuat akun/LOP operasional. |
+| Syntax PHP pada file yang berubah sejak baseline | Lulus | Tidak membuktikan lifecycle/runtime MySQL. |
+| Build Vite | Berhasil ke direktori sementara | Tidak menimpa `public/build`; tidak ada verifikasi tampilan browser/APK pada audit ini. |
+| Migration status/schema MySQL | Tidak dapat diperiksa | Koneksi dibatasi `Operation not permitted`; tidak ada migration/backfill/write operasional. |
+
+Full suite dijalankan dengan koneksi utama `DB_CONNECTION=sqlite`, `DB_DATABASE=:memory:`, `DB_URL` kosong, `CACHE_STORE=array`, `SESSION_DRIVER=array`, `QUEUE_CONNECTION=sync`, dan path cache konfigurasi/routes/view terpisah di direktori sementara. Sebagian test lama masih mencoba membaca sumber ticket eksternal saat mock belum lengkap; koneksi tersebut gagal dan ditangani service. Hasil tidak menjadi bukti integrasi MySQL/sumber ticket/Nginx/storage/worker produksi. Jangan menjalankan full suite dengan koneksi/cache aplikasi operasional.
+
+Kelompok kegagalan PHP yang perlu ditangani:
+
+- Monitoring lazy dan halaman gabungan: `DashboardMonitoringTest`, `IncidentExcludeTest`, `TicketCoverageTest`, `TicketExcludeMonitoringTest`, dan sebagian `LopDirectDetailTest` masih mengharapkan view/DOM/data render awal lama. Enam error terjadi dalam kelompok ini. Evaluasi kontrak endpoint baru sebelum memperbarui test.
+- Aturan berubah: empat versus lima program, incident arsip yang kini boleh digunakan ulang, budget CAPEX/OPEX, serta qty integer memengaruhi `BulkLopLatestRulesTest`, `LopProgramRulesTest`, `TicketLookupTest`, `AissImportTest`, `TechnicianMobileWorkflowTest`, dan `TechnicianProjectReviewTest`.
+- Ekspor/DOM berubah: `AissBoqExportTest`, `DataBoqExportTest`, `DataBoqDateFilterTest`, `DataLopExportTest`, `EvidencePermissionTest`, dan `LopReturnNavigationTest` memerlukan verifikasi format/markup terkini sebelum assertion disesuaikan.
+- `RevenueDashboardTest` (snapshot legacy) dan `IncidentProgramValidationTest` masih perlu pelacakan nilai/validasi; jangan ditutup hanya dengan mengganti expected. `BaImageTest` juga sensitif pada penanganan warning libpng/PHP runtime.
+
+Angka “598 tests passed/6.774 assertions/65 frontend passed” sebelumnya adalah hasil historis, bukan kondisi HEAD sekarang. Jumlah case dan hasil pada katalog lama berikut juga bersifat historis; gunakan nama test untuk penelusuran, bukan sebagai klaim lulus saat ini.
+
+Pemetaan test utama (katalog historis; lihat hasil audit di atas):
 
 - Detail langsung dari dashboard/tiket: `LopDirectDetailTest` (4 cases), `AdminDashboardTest`, `TicketCoverageTest`; navigasi legacy: `LopReturnNavigationTest`.
 - Fallback lokasi/no-op/DOM Continue/PHP paste: `TechnicianMobileWorkflowTest` (22 cases). Hasil chunk Bulk LOP/penyebab/filter/file/job/dispatch: `BulkLopLatestRulesTest` (10 cases).
@@ -1286,7 +1428,7 @@ Jalankan `php artisan test` penuh bila perubahan menyentuh lifecycle, scope, imp
 
 ## 11. Deployment Ringkas
 
-Contoh urutan setelah branch dan commit target sudah dipastikan:
+Contoh urutan setelah branch dan commit target sudah dipastikan. Ini adalah referensi, **bukan perintah yang dijalankan pada audit**. Kondisi test saat ini belum hijau; selesaikan temuan prioritas dan verifikasi ledger/schema target sebelum rilis. Migration memerlukan izin eksplisit, backup/tag, daftar migration yang benar-benar belum terpasang, dan rencana rollback. Jangan menjalankan ulang backfill berdasarkan catatan historis.
 
 ```bash
 cd /www/wwwroot/dompis-qe
@@ -1302,7 +1444,8 @@ composer install --no-dev --prefer-dist --optimize-autoloader
 npm ci
 npm run build
 
-php artisan migrate --force
+# Hanya setelah daftar migration ditinjau dan eksekusi database disetujui:
+# php artisan migrate --force
 php artisan optimize:clear
 php artisan config:cache
 php artisan view:cache
@@ -1315,6 +1458,8 @@ php artisan up
 ```
 
 Sebelum deploy, buat tag/backup sesuai prosedur server. Jangan pull jika `git status` menunjukkan perubahan tracked yang belum dipahami. Folder server seperti `.well-known/` dapat tetap untracked selama tidak ikut `git clean` atau penghapusan massal.
+
+Jalankan setiap tahap dengan memeriksa hasilnya dan hentikan ketika gagal. Jika migration yang dibutuhkan belum disetujui/berhasil, jangan langsung membuka aplikasi dengan kode yang membutuhkan schema tersebut. Cocokkan timeout worker, lock, dan `retry_after` untuk BOQ; `queue:restart` hanya meminta worker memuat ulang kode dan tidak menyalakan worker yang mati. Verifikasi supervisor/proses, antrean dan storage pada server target secara terpisah. Backfill Kuratif/BA/exclude dan sync reported date memerlukan persetujuan operasi data tersendiri.
 
 ## 12. Panduan Pindah ke Akun Codex Baru
 

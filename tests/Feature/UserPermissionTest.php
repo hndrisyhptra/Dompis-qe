@@ -20,9 +20,12 @@ class UserPermissionTest extends TestCase
         $response = $this->actingAs($superAdmin)->get(route('users.index'));
 
         $response->assertOk()
-            ->assertSee('edit-user-modal-'.$target->id_user, false)
-            ->assertSee('Simpan Perubahan')
+            ->assertSee('data-lazy-modal-target="edit-user-modal-'.$target->id_user.'"', false)
+            ->assertDontSee('id="edit-user-modal-'.$target->id_user.'"', false)
             ->assertSee('Logout');
+        $this->get(route('users.edit-modal', $target))->assertOk()
+            ->assertSee('id="edit-user-modal-'.$target->id_user.'"', false)
+            ->assertSee('Simpan Perubahan');
     }
 
     public function test_super_admin_can_create_user(): void

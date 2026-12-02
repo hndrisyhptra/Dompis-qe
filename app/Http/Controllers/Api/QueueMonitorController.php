@@ -11,9 +11,10 @@ class QueueMonitorController extends Controller
 {
     public function status(): JsonResponse
     {
-        $pendingJobs = DB::table('jobs')->count();
+        $jobs = DB::table('jobs')->selectRaw('COUNT(*) as total, COUNT(reserved_at) as reserved')->first();
+        $pendingJobs = (int) $jobs->total;
         $failedJobs = DB::table('failed_jobs')->count();
-        $reservedJobs = DB::table('jobs')->whereNotNull('reserved_at')->count();
+        $reservedJobs = (int) $jobs->reserved;
         $lastProcessedAt = Cache::get('queue_last_processed_at', null);
 
         return response()->json([

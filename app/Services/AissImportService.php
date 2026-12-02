@@ -192,9 +192,10 @@ class AissImportService
 
     private function progress(QeImportBatch $batch): void
     {
-        $success = $batch->rows()->where('status', 'success')->count();
-        $skipped = $batch->rows()->where('status', 'skipped')->count();
-        $failed = $batch->rows()->where('status', 'failed')->count();
+        $counts = $batch->rows()->reorder()->selectRaw('status, COUNT(*) as total')->groupBy('status')->pluck('total', 'status');
+        $success = (int) $counts->get('success', 0);
+        $skipped = (int) $counts->get('skipped', 0);
+        $failed = (int) $counts->get('failed', 0);
         $batch->update(['success_rows' => $success, 'failed_rows' => $failed, 'metadata' => [...($batch->metadata ?? []), 'skipped_rows' => $skipped, 'processed_rows' => $success + $skipped + $failed]]);
     }
 

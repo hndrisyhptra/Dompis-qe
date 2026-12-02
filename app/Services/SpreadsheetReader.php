@@ -22,58 +22,58 @@ class SpreadsheetReader
 
         $spreadsheet = $this->load($path);
 
-        $sheet = ($sheetName ? $spreadsheet->getSheetByName($sheetName) : null) ?? $spreadsheet->getActiveSheet();
-        // HighestData* mengabaikan baris/kolom yang hanya memiliki formatting.
-        // Template Excel sering memformat ribuan baris kosong dan sebelumnya
-        // seluruh baris tersebut tetap dipindai.
-        $highestColumnIndex = min(100, Coordinate::columnIndexFromString($sheet->getHighestDataColumn()));
-        $highestColumn = $this->columnLetter($highestColumnIndex);
-        $highestRow = $sheet->getHighestDataRow();
-        $headerRow = null;
-        $headers = [];
+        try {
+            $sheet = ($sheetName ? $spreadsheet->getSheetByName($sheetName) : null) ?? $spreadsheet->getActiveSheet();
+            // HighestData* mengabaikan baris/kolom yang hanya memiliki formatting.
+            // Template Excel sering memformat ribuan baris kosong dan sebelumnya
+            // seluruh baris tersebut tetap dipindai.
+            $highestColumnIndex = min(100, Coordinate::columnIndexFromString($sheet->getHighestDataColumn()));
+            $highestColumn = $this->columnLetter($highestColumnIndex);
+            $highestRow = $sheet->getHighestDataRow();
+            $headerRow = null;
+            $headers = [];
 
-        for ($row = 1; $row <= min($scanRows, $highestRow); $row++) {
-            $candidate = [];
-            foreach ($sheet->rangeToArray("A{$row}:{$highestColumn}{$row}", null, true, false)[0] as $index => $value) {
-                $key = $this->normalizeHeader((string) $value);
-                if ($key !== '') {
-                    $candidate[$key] = $this->columnLetter($index + 1);
+            for ($row = 1; $row <= min($scanRows, $highestRow); $row++) {
+                $candidate = [];
+                foreach ($sheet->rangeToArray("A{$row}:{$highestColumn}{$row}", null, true, false)[0] as $index => $value) {
+                    $key = $this->normalizeHeader((string) $value);
+                    if ($key !== '') {
+                        $candidate[$key] = $this->columnLetter($index + 1);
+                    }
+                }
+
+                if (collect($requiredHeaders)->every(fn ($required) => array_key_exists($required, $candidate))) {
+                    $headerRow = $row;
+                    $headers = $candidate;
+                    break;
                 }
             }
 
-            if (collect($requiredHeaders)->every(fn ($required) => array_key_exists($required, $candidate))) {
-                $headerRow = $row;
-                $headers = $candidate;
-                break;
+            if ($headerRow === null) {
+                throw new SpreadsheetReadException('Header wajib tidak ditemukan: '.implode(', ', $requiredHeaders).'. Jangan ubah nama kolom template.', 'headers_missing');
             }
-        }
 
-        if ($headerRow === null) {
+            $rows = [];
+            for ($row = $headerRow + 1; $row <= $highestRow; $row++) {
+                $data = [];
+                foreach ($headers as $key => $column) {
+                    $data[$key] = $sheet->getCell("{$column}{$row}")->getCalculatedValue();
+                }
+
+                if (collect($data)->every(fn ($value) => trim((string) $value) === '')) {
+                    continue;
+                }
+
+                $rows[] = ['row_number' => $row, 'data' => $data];
+                if ($maxRows !== null && count($rows) > $maxRows) {
+                    throw new SpreadsheetReadException("Maksimal {$maxRows} baris data per file. Pecah file menjadi beberapa upload.", 'too_many_rows');
+                }
+            }
+
+            return ['header_row' => $headerRow, 'headers' => $headers, 'rows' => $rows];
+        } finally {
             $spreadsheet->disconnectWorksheets();
-            throw new SpreadsheetReadException('Header wajib tidak ditemukan: '.implode(', ', $requiredHeaders).'. Jangan ubah nama kolom template.', 'headers_missing');
         }
-
-        $rows = [];
-        for ($row = $headerRow + 1; $row <= $highestRow; $row++) {
-            $data = [];
-            foreach ($headers as $key => $column) {
-                $data[$key] = $sheet->getCell("{$column}{$row}")->getCalculatedValue();
-            }
-
-            if (collect($data)->every(fn ($value) => trim((string) $value) === '')) {
-                continue;
-            }
-
-            $rows[] = ['row_number' => $row, 'data' => $data];
-            if ($maxRows !== null && count($rows) > $maxRows) {
-                $spreadsheet->disconnectWorksheets();
-                throw new SpreadsheetReadException("Maksimal {$maxRows} baris data per file. Pecah file menjadi beberapa upload.", 'too_many_rows');
-            }
-        }
-
-        $spreadsheet->disconnectWorksheets();
-
-        return ['header_row' => $headerRow, 'headers' => $headers, 'rows' => $rows];
     }
 
     /**
@@ -161,6 +161,7 @@ class SpreadsheetReader
         try {
             $reader = IOFactory::createReaderForFile($path);
             $reader->setReadDataOnly(true);
+            $reader->setReadEmptyCells(false);
 
             return $reader->load($path);
         } catch (Throwable $e) {

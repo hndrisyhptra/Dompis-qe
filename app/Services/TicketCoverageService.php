@@ -11,11 +11,14 @@ use App\Models\ServiceArea;
 use App\Models\User;
 use App\Support\TicketReportedDate;
 use Generator;
+use Illuminate\Database\MySqlConnection;
 use Illuminate\Database\Query\Builder;
 use Illuminate\Pagination\LengthAwarePaginator;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Collection;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
+use RuntimeException;
 use Throwable;
 
 class TicketCoverageService
@@ -196,8 +199,8 @@ class TicketCoverageService
             $query->whereNotIn(DB::raw('UPPER(TRIM(incident))'), $used)
                 ->whereNotIn(DB::raw('UPPER(TRIM(incident))'), $excludedIncidents);
 
-            $grouped = $query->selectRaw('UPPER(TRIM(workzone)) AS normalized_workzone, COUNT(*) AS total')
-                ->groupBy('normalized_workzone')->get();
+            $grouped = $this->readSource($query->selectRaw('UPPER(TRIM(workzone)) AS normalized_workzone, COUNT(*) AS total')
+                ->groupBy('normalized_workzone'));
 
             foreach ($grouped as $row) {
                 $area = $areaByWorkzone->get($row->normalized_workzone);
@@ -256,7 +259,7 @@ class TicketCoverageService
         }
         $lastId = null;
         do {
-            $chunk = (clone $query)->when($lastId !== null, fn (Builder $q) => $q->where('id_ticket', '<', $lastId))->limit(500)->get();
+            $chunk = $this->readSource((clone $query)->when($lastId !== null, fn (Builder $q) => $q->where('id_ticket', '<', $lastId))->limit(500));
             yield from $this->presentRows($chunk, $occupancy, $excluded, $areas, $branches, $user);
             $lastId = $chunk->last()?->id_ticket;
         } while ($chunk->count() === 500);
@@ -291,6 +294,102 @@ class TicketCoverageService
         return [$query, $reportedDate];
     }
 
+    /** Execute read-only ticket SELECTs with a bounded server execution budget. */
+    public function readSource(Builder $query): Collection
+    {
+        $sql = $query->toSql();
+        $timeout = max(0, min(60000, (int) config('incident-monitoring.query_timeout_ms', 8000)));
+        $connection = $query->getConnection();
+        if (in_array($connection->getDriverName(), ['mysql', 'mariadb'], true) && $timeout > 0) {
+            if ($connection instanceof MySqlConnection && $connection->isMaria()) {
+                // MariaDB uses seconds and scopes this limit to this SELECT
+                // only. It does not change data or persistent server settings.
+                $seconds = number_format($timeout / 1000, 3, '.', '');
+                $sql = "SET STATEMENT max_statement_time={$seconds} FOR {$sql}";
+            } else {
+                $sql = preg_replace('/^select\s/i', "select /*+ MAX_EXECUTION_TIME({$timeout}) */ ", $sql, 1);
+            }
+        }
+
+        return collect($connection->select($sql, $query->getBindings(), ! $query->useWritePdo));
+    }
+
+    /**
+     * Reuse the exact aggregate across page/detail requests, never a user's HTML.
+     * SQL and bindings include scope, period, search, occupancy and exclusions.
+     * Failed reads are not cached as empty successful results.
+     *
+     * @return array{rows: Collection, checked_at: string}
+     */
+    public function groupedSnapshot(Builder $query, bool $cache = true): array
+    {
+        $load = fn (): array => ['rows' => $this->readSource($query), 'checked_at' => now('Asia/Jakarta')->toIso8601String()];
+        $seconds = max(0, min(300, (int) config('incident-monitoring.aggregate_cache_seconds', 20)));
+        if (! $cache || $seconds === 0) {
+            return $load();
+        }
+        $key = 'incident:aggregate:v2:'.hash('sha256', serialize([
+            $query->getConnection()->getName(), $query->getConnection()->getDatabaseName(),
+            $query->getConnection()->getConfig('host'), $query->getConnection()->getConfig('port'),
+            $query->toSql(), $query->getBindings(),
+        ]));
+
+        // A broken Redis/cache table must not be reported as a ticket outage.
+        // Keep source reads outside the cache try/catch to avoid retrying an
+        // expensive failed SELECT twice in the same request.
+        try {
+            $cached = Cache::get($key);
+            $hasSnapshot = is_array($cached) && ($cached['rows'] ?? null) instanceof Collection && isset($cached['checked_at']);
+            if ($hasSnapshot && ($cached['fresh_until'] ?? 0) > now()->timestamp) {
+                return $cached;
+            }
+            // Do not queue multiple full scans for the same scope/filter.
+            // Cache backends without working locks fall back to a fresh read.
+            $lock = Cache::lock($key.':refresh', max(10, (int) ceil((int) config('incident-monitoring.query_timeout_ms', 8000) / 1000) + 10));
+            $acquired = $lock->get();
+        } catch (Throwable $exception) {
+            report($exception);
+
+            return $load();
+        }
+
+        if (! $acquired) {
+            if ($hasSnapshot) {
+                return $cached;
+            }
+            throw new RuntimeException('Ringkasan tiket sedang diperbarui. Coba kembali sebentar lagi.');
+        }
+
+        try {
+            // Another request may have completed between GET and acquiring the
+            // lock. Recheck before running the costly source aggregate.
+            try {
+                $latest = Cache::get($key);
+                if (is_array($latest) && ($latest['fresh_until'] ?? 0) > now()->timestamp) {
+                    return $latest;
+                }
+            } catch (Throwable $exception) {
+                report($exception);
+            }
+            $snapshot = [...$load(), 'fresh_until' => now()->timestamp + $seconds];
+            try {
+                // Retain a bounded previous snapshot only while another
+                // refresh is running. changed LOP/exclude/scope => new key.
+                Cache::put($key, $snapshot, max(60, $seconds + 30));
+            } catch (Throwable $exception) {
+                report($exception);
+            }
+
+            return $snapshot;
+        } finally {
+            try {
+                $lock->release();
+            } catch (Throwable $exception) {
+                report($exception);
+            }
+        }
+    }
+
     private function applyTicketKindFilter(Builder $query, string $kind): void
     {
         $query->where(function (Builder $types) use ($kind): void {
@@ -318,9 +417,10 @@ class TicketCoverageService
         $excludedSql = $excludedKeys === [] ? '0 = 1' : 'UPPER(TRIM(incident)) IN ('.implode(',', array_fill(0, count($excludedKeys), '?')).')';
         // without_lop: no LOP and not excluded; excluded: no LOP but excluded.
         $coverage = "CASE WHEN {$usedSql} THEN 'with_lop' WHEN {$excludedSql} THEN 'excluded' ELSE 'without_lop' END";
-        $groups = (clone $query)->select('jenis_tiket_2')
+        $groupQuery = (clone $query)->select('jenis_tiket_2')
             ->selectRaw("{$coverage} AS coverage, COUNT(*) AS total", [...$used, ...$excludedKeys])
-            ->groupBy('coverage', 'jenis_tiket_2')->get();
+            ->groupBy('coverage', 'jenis_tiket_2');
+        $groups = $this->groupedSnapshot($groupQuery, cache: ! $forExport)['rows'];
         $counts = $groups->groupBy('coverage')->map(fn (Collection $rows) => $rows->sum('total'));
         $stats = [
             'total' => (int) $counts->sum(),
@@ -348,7 +448,7 @@ class TicketCoverageService
         $query->select(['id_ticket', 'incident', 'jenis_tiket_2', 'workzone'])
             ->selectRaw("{$reportedDate} AS reported_day")
             ->orderByDesc('id_ticket');
-        $tickets = $forExport ? $query : $query->forPage($page, 25)->get();
+        $tickets = $forExport ? $query : $this->readSource($query->forPage($page, 25));
 
         return [$stats, $chartRows, $tickets, $total];
     }

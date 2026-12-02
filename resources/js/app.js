@@ -1408,6 +1408,25 @@ window.boqEditor = (encodedItems, encodedOptions, settings = {}) => {
     const withSearch = (items) =>
         items.map((item) => ({ ...item, search: "", open: false }));
 
+    // Every BOQ row uses the same immutable master catalog. Decode and
+    // normalize it once, instead of allocating thousands of objects per row.
+    if (window.boqEditor.catalog?.encoded !== sharedOptions) {
+        const values = JSON.parse(atob(sharedOptions)).map(option => Object.freeze({ ...option }));
+        window.boqEditor.catalog = {
+            encoded: sharedOptions,
+            values: Object.freeze(values),
+            searchTerms: new Map(values.map(option => [String(option.id),
+                [option.code, option.name, option.unit, option.type].filter(Boolean)
+                    .map(value => String(value).toLocaleLowerCase("id-ID")),
+            ])),
+        };
+    }
+    const catalog = window.boqEditor.catalog;
+    const options = settings.materialOnly
+        ? catalog.values.filter(option => option.type === 'MATERIAL' || (settings.allServices && option.type === 'JASA'))
+        : catalog.values;
+    const optionsById = new Map(options.map(option => [String(option.id), option]));
+
     return {
         detail: false,
         edit: false,
@@ -1420,7 +1439,7 @@ window.boqEditor = (encodedItems, encodedOptions, settings = {}) => {
         items: withSearch(JSON.parse(JSON.stringify(initialItems))),
         // Daftar master designator disisipkan sekali per halaman, bukan sekali
         // untuk setiap baris BOQ. Ini menjaga HTML tetap kecil saat pagination penuh.
-        options: JSON.parse(atob(sharedOptions)).filter(option => !settings.materialOnly || option.type === 'MATERIAL' || (settings.allServices && option.type === 'JASA')),
+        options,
 
         openEdit() {
             this.items = withSearch(
@@ -1454,21 +1473,14 @@ window.boqEditor = (encodedItems, encodedOptions, settings = {}) => {
             const term = String(search || "")
                 .trim()
                 .toLocaleLowerCase("id-ID");
-            const selected = this.options.find(
-                (option) => String(option.id) === String(selectedId),
-            );
+            const selected = optionsById.get(String(selectedId));
             let matches = [];
 
             if (term) {
-                matches = this.options.filter((option) =>
-                    [option.code, option.name, option.unit, option.type]
-                        .filter(Boolean)
-                        .some((value) =>
-                            String(value)
-                                .toLocaleLowerCase("id-ID")
-                                .includes(term),
-                        ),
-                );
+                for (const option of this.options) {
+                    if (catalog.searchTerms.get(String(option.id)).some(value => value.includes(term))) matches.push(option);
+                    if (matches.length >= 60) break;
+                }
             } else {
                 matches = this.options.slice(0, 30);
             }
@@ -1486,9 +1498,7 @@ window.boqEditor = (encodedItems, encodedOptions, settings = {}) => {
         },
 
         selectedCode(selectedId) {
-            const selected = this.options.find(
-                (option) => String(option.id) === String(selectedId),
-            );
+            const selected = optionsById.get(String(selectedId));
             const legacy = this.items.find(
                 (item) => String(item.designator_id) === String(selectedId),
             );
@@ -1501,9 +1511,7 @@ window.boqEditor = (encodedItems, encodedOptions, settings = {}) => {
         },
 
         selectedOptionLabel(selectedId) {
-            const selected = this.options.find(
-                (option) => String(option.id) === String(selectedId),
-            );
+            const selected = optionsById.get(String(selectedId));
             const legacy = this.items.find(
                 (item) => String(item.designator_id) === String(selectedId),
             );
@@ -2262,6 +2270,9 @@ window.monitoringAutoRefresh = (endpoint, initialRevision, initialUpdatedAt) => 
     monitoringRefreshMessage: "",
     monitoringRefreshTimer: null,
     monitoringVisibilityHandler: null,
+    monitoringRefreshController: null,
+    monitoringRetryAfter: 0,
+    monitoringFailureCount: 0,
 
     init() {
         this.setMonitoringRefreshMessage();
@@ -2277,6 +2288,7 @@ window.monitoringAutoRefresh = (endpoint, initialRevision, initialUpdatedAt) => 
     destroy() {
         window.clearInterval(this.monitoringRefreshTimer);
         document.removeEventListener("visibilitychange", this.monitoringVisibilityHandler);
+        this.monitoringRefreshController?.abort();
     },
 
     setMonitoringRefreshMessage(message = "") {
@@ -2295,6 +2307,7 @@ window.monitoringAutoRefresh = (endpoint, initialRevision, initialUpdatedAt) => 
 
     async refreshMonitoring(manual = false) {
         if (this.monitoringRefreshing || document.hidden) return;
+        if (!manual && Date.now() < this.monitoringRetryAfter) return;
         const liveContent = this.$refs.monitoringLiveContent;
         if (!liveContent || liveContent.querySelector("dialog[open]")) return;
         const focused = document.activeElement;
@@ -2302,17 +2315,23 @@ window.monitoringAutoRefresh = (endpoint, initialRevision, initialUpdatedAt) => 
             && focused.matches("input, select, textarea, button, a[href], [tabindex]:not([tabindex='-1'])")) return;
 
         this.monitoringRefreshing = true;
+        const controller = new AbortController();
+        this.monitoringRefreshController = controller;
+        const timeout = window.setTimeout(() => controller.abort(), 25000);
         try {
             const url = new URL(this.monitoringRefreshEndpoint, window.location.origin);
             url.search = window.location.search;
             const response = await fetch(url, {
                 credentials: "same-origin",
                 cache: "no-store",
+                signal: controller.signal,
                 headers: { Accept: "application/json", "X-Requested-With": "XMLHttpRequest" },
             });
             if (!response.ok) throw new Error(`Refresh gagal (${response.status}).`);
             const data = await response.json();
             if (data.sourceUnavailable) {
+                this.monitoringFailureCount += 1;
+                this.monitoringRetryAfter = Date.now() + Math.min(120000, 30000 * this.monitoringFailureCount);
                 this.setMonitoringRefreshMessage("Sumber tiket belum tersedia; data terakhir tetap ditampilkan.");
                 return;
             }
@@ -2333,12 +2352,18 @@ window.monitoringAutoRefresh = (endpoint, initialRevision, initialUpdatedAt) => 
                 liveContent.dataset.monitoringRevision = data.revision;
             }
             this.monitoringUpdatedAt = data.updatedAt;
+            this.monitoringFailureCount = 0;
+            this.monitoringRetryAfter = 0;
             this.setMonitoringRefreshMessage();
         } catch {
+            this.monitoringFailureCount += 1;
+            this.monitoringRetryAfter = Date.now() + Math.min(120000, 30000 * this.monitoringFailureCount);
             this.setMonitoringRefreshMessage(manual
                 ? "Pembaruan gagal. Data terakhir tetap ditampilkan."
                 : "Koneksi refresh bermasalah; data terakhir tetap ditampilkan.");
         } finally {
+            window.clearTimeout(timeout);
+            this.monitoringRefreshController = null;
             this.monitoringRefreshing = false;
         }
     },
@@ -2473,8 +2498,11 @@ document.addEventListener("click", async (event) => {
             loadingDialog.innerHTML = '<div role="status" class="flex items-center gap-3 px-6 py-5 text-sm font-semibold text-ink-700 dark:text-ink-200"><span class="h-5 w-5 animate-spin text-brand-600" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" class="h-full w-full"><circle cx="12" cy="12" r="9" stroke="currentColor" stroke-opacity=".3" stroke-width="3"/><path d="M21 12a9 9 0 0 0-9-9" stroke="currentColor" stroke-width="3" stroke-linecap="round"/></svg></span>Memuat informasi…</div>';
             document.body.append(loadingDialog);
             loadingDialog.showModal();
+            const controller = new AbortController();
+            const timeout = window.setTimeout(() => controller.abort(), 25000);
             request = fetch(trigger.dataset.lazyModalUrl, {
                 credentials: "same-origin",
+                signal: controller.signal,
                 headers: { Accept: "text/html", "X-Requested-With": "XMLHttpRequest" },
             }).then(async (response) => {
                 if (!response.ok) {
@@ -2494,9 +2522,12 @@ document.addEventListener("click", async (event) => {
                 return dialog;
             }).catch((error) => {
                 lazyModalRequests.delete(targetId);
-                showUiNotice(error.message || "Detail belum berhasil dimuat. Coba lagi.");
+                showUiNotice(error.name === "AbortError"
+                    ? "Memuat informasi terlalu lama. Silakan coba kembali."
+                    : error.message || "Detail belum berhasil dimuat. Coba lagi.");
                 return null;
             }).finally(() => {
+                window.clearTimeout(timeout);
                 trigger.removeAttribute("aria-busy");
                 loadingDialog.close();
                 loadingDialog.remove();

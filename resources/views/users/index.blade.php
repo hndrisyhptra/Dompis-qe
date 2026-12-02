@@ -84,7 +84,7 @@
                             <x-table-action label="Detail User" :href="route('users.show', $user)">
                                 <svg class="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M2.25 12s3.75-6.75 9.75-6.75S21.75 12 21.75 12 18 18.75 12 18.75 2.25 12 2.25 12Z" /><circle cx="12" cy="12" r="2.25" /></svg>
                             </x-table-action>
-                            <x-table-action label="Edit User" tone="info" :onclick="'document.getElementById(\'edit-user-modal-'.$user->id_user.'\').showModal()'">
+                            <x-table-action label="Edit User" tone="info" :href="route('users.edit', $user)" :data-lazy-modal-url="route('users.edit-modal', $user, false)" :data-lazy-modal-target="'edit-user-modal-'.$user->id_user">
                                 <svg class="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="m16.862 3.487 1.687-1.688a1.875 1.875 0 1 1 2.652 2.652L10.582 15.07a4.5 4.5 0 0 1-1.897 1.13l-2.685.8.8-2.685a4.5 4.5 0 0 1 1.13-1.897L16.862 3.487Z" /><path stroke-linecap="round" stroke-linejoin="round" d="M19.5 7.125V18A2.625 2.625 0 0 1 16.875 20.625H6A2.625 2.625 0 0 1 3.375 18V7.125A2.625 2.625 0 0 1 6 4.5h8.25" /></svg>
                             </x-table-action>
                         </div>
@@ -105,7 +105,9 @@
     @include('users._bulk-import')
 
     @foreach ($users as $user)
-        @include('users._edit-modal', ['user' => $user])
+        @if ((string) old('_edit_user_id') === (string) $user->id_user)
+            @include('users._edit-modal', ['user' => $user])
+        @endif
     @endforeach
 
     <x-modal id="create-user-modal" title="Tambah User Baru" size="xl">

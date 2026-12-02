@@ -17,6 +17,7 @@ use App\Services\LopBoqProjectionService;
 use App\Services\LopBoqValueService;
 use App\Services\LopVisibilityService;
 use App\Services\ProjectProgressService;
+use App\Services\RevenueService;
 use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\Request;
@@ -104,6 +105,57 @@ class QueryOptimizationTest extends TestCase
         $response = $this->actingAs($this->admin->fresh())->get(route('data-lops.index'))->assertOk();
         $this->assertLessThanOrEqual(35, count(DB::getQueryLog()));
         $this->assertSame(20, $response->viewData('lops')->total());
+    }
+
+    public function test_program_list_batches_designator_types_even_when_every_lop_uses_a_different_item(): void
+    {
+        for ($i = 1; $i <= 10; $i++) {
+            $lop = $this->lop($i);
+            $material = Designator::create(['code' => 'M-UNIQUE-'.$i, 'item_name' => 'Unique '.$i, 'unit' => 'M', 'designator_type_id' => $this->material->designator_type_id]);
+            $lop->materialReservation->items()->update(['designator_id' => $material->getKey()]);
+            $lop->boq->items()->update(['designator_id' => $material->getKey(), 'designator_code' => $material->code]);
+        }
+        DB::enableQueryLog();
+        DB::flushQueryLog();
+        $response = $this->actingAs($this->admin)->get(route('program.show', 'recovery'))->assertOk();
+        $this->assertSame(10, $response->viewData('lops')->count());
+        $typeQueries = collect(DB::getQueryLog())->filter(fn ($q) => str_contains($q['query'], 'from "designator_types"'));
+        $this->assertLessThanOrEqual(2, $typeQueries->count(), 'Designator type lookups must remain bounded, not grow per LOP.');
+    }
+
+    public function test_revenue_trend_reads_plan_without_rejoining_actual_prices_and_reservations(): void
+    {
+        $this->lop(1, true, ['program_type' => 'preventive']);
+        $this->lop(2, true, ['program_type' => 'preventive', 'branch_id' => null, 'branch' => 'OUTSIDE']);
+        DB::enableQueryLog();
+        DB::flushQueryLog();
+        $data = app(RevenueService::class)->dashboard($this->admin, []);
+        $this->assertSame(1000.0, $data['stats']['plan_value']);
+        $this->assertSame(1, $data['programRows']->sum('total_lops'));
+        $trend = collect(DB::getQueryLog())->first(fn ($q) => str_contains($q['query'], '"qe_lops"."segment"'));
+        $this->assertNotNull($trend);
+        $this->assertStringNotContainsString('value_reservations', $trend['query']);
+        $this->assertStringNotContainsString('designator_package_prices', $trend['query']);
+    }
+
+    public function test_revenue_nusra_fallback_matches_projection_and_keeps_snapshot_prices(): void
+    {
+        $branch = Branch::create(['code' => 'PERF-MTR', 'name' => 'MATARAM', 'region' => 'REGION BALNUS']);
+        $package10 = Package::create(['code' => 'Paket-10', 'name' => 'Paket 10']);
+        $package12 = Package::create(['code' => 'Paket-12', 'name' => 'Paket 12']);
+        foreach ([[$package10, 100], [$package12, 250]] as [$package, $price]) {
+            DesignatorPackagePrice::create(['designator_id' => $this->material->getKey(), 'package_id' => $package->getKey(), 'price' => $price]);
+        }
+        $attributes = ['branch_id' => $branch->getKey(), 'branch' => $branch->name, 'service_area_id' => null, 'package_id' => $package12->getKey(), 'status_lop' => 'completed'];
+        $lop = $this->lop(1, false, $attributes);
+        $snapshot = $this->lop(2, true, $attributes);
+        $snapshot->boq->items()->update(['unit_price' => 7, 'total_price' => 70]);
+        $expected = app(LopBoqProjectionService::class)->report($lop->fresh(), 'actual')['grand']['total_actual'];
+        $this->assertSame(1250.0, $expected);
+        $superData = app(RevenueService::class)->dashboard($this->super, ['branch' => $branch->getKey()]);
+        $this->assertSame($expected + 35.0, $superData['stats']['actual_value']);
+        $admin = User::factory()->role('ADMIN')->create(['admin_scope_type' => 'branch', 'branch_id' => $branch->getKey()]);
+        $this->assertSame($expected + 35.0, app(RevenueService::class)->dashboard($admin, [])['stats']['actual_value']);
     }
 
     public function test_data_boq_list_batches_locations_and_prices(): void

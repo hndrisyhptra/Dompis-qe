@@ -184,6 +184,7 @@ Route::middleware(['auth'])->prefix('lop')->name('lop.')->group(function () {
     Route::post('/', [LopController::class, 'store'])->name('store');
     Route::get('/{qe_lop}', [LopController::class, 'show'])->name('show');
     Route::get('/{qe_lop}/detail', [LopController::class, 'detail'])->name('detail');
+    Route::get('/{qe_lop}/modal/{kind}', [LopController::class, 'modal'])->name('modal');
     Route::get('/{qe_lop}/evidence-archive', [LopController::class, 'downloadEvidenceArchive'])->name('evidence-archive');
     Route::get('/{qe_lop}/ba-bongkar', [BaBongkarController::class, 'download'])->name('ba-bongkar.download');
     Route::get('/{qe_lop}/edit', [LopController::class, 'edit'])->name('edit');
@@ -230,6 +231,7 @@ Route::middleware(['auth'])->prefix('users')->name('users.')->group(function () 
     Route::post('/{id_user}/restore', [UserController::class, 'restore'])->name('restore');
     Route::get('/{user}', [UserController::class, 'show'])->name('show');
     Route::get('/{user}/edit', [UserController::class, 'edit'])->name('edit');
+    Route::get('/{user}/edit-modal', [UserController::class, 'editModal'])->name('edit-modal');
     Route::put('/{user}', [UserController::class, 'update'])->name('update');
     Route::delete('/{user}', [UserController::class, 'destroy'])->name('destroy');
     Route::post('/{user}/activate', [UserController::class, 'activate'])->name('activate');

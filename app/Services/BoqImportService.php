@@ -297,190 +297,194 @@ class BoqImportService
             throw new RuntimeException('File BOQ tidak dapat dibaca.', previous: $e);
         }
 
-        $sheet = $spreadsheet->getActiveSheet();
-        $highestRow = $sheet->getHighestDataRow();
-        $highestColumnIndex = min(30, Coordinate::columnIndexFromString($sheet->getHighestDataColumn()));
-        $headerRow = null;
-        $columns = [];
-        $project = '';
-        $packageCode = null;
-        $packageLabel = null;
-        $lopMeta = [];
+        try {
+            $sheet = $spreadsheet->getActiveSheet();
+            $highestRow = $sheet->getHighestDataRow();
+            $highestColumnIndex = min(30, Coordinate::columnIndexFromString($sheet->getHighestDataColumn()));
+            $headerRow = null;
+            $columns = [];
+            $project = '';
+            $packageCode = null;
+            $packageLabel = null;
+            $lopMeta = [];
 
-        for ($row = 1; $row <= min(20, $highestRow); $row++) {
-            $candidate = [];
-            for ($index = 1; $index <= $highestColumnIndex; $index++) {
-                $column = Coordinate::stringFromColumnIndex($index);
-                $rawValue = trim((string) $sheet->getCell("{$column}{$row}")->getCalculatedValue());
-                $key = $this->reader->normalizeHeader($rawValue);
-                if ($key !== '') {
-                    $candidate[$key] = $column;
-                }
+            for ($row = 1; $row <= min(20, $highestRow); $row++) {
+                $candidate = [];
+                for ($index = 1; $index <= $highestColumnIndex; $index++) {
+                    $column = Coordinate::stringFromColumnIndex($index);
+                    $rawValue = trim((string) $sheet->getCell("{$column}{$row}")->getCalculatedValue());
+                    $key = $this->reader->normalizeHeader($rawValue);
+                    if ($key !== '') {
+                        $candidate[$key] = $column;
+                    }
 
-                if ($project === '' && preg_match('/^(?:project|nama\s*lop)\s*:\s*(.+)$/i', $rawValue, $match)) {
-                    $project = trim($match[1]);
-                }
+                    if ($project === '' && preg_match('/^(?:project|nama\s*lop)\s*:\s*(.+)$/i', $rawValue, $match)) {
+                        $project = trim($match[1]);
+                    }
 
-                // Detect LOP Meta fields
-                if (preg_match('/^(segment|program_type|sto|branch|area|ihld_id|package_id|job_description)\s*:\s*(.+)$/i', $rawValue, $match)) {
-                    $key = strtolower(trim($match[1]));
-                    $val = trim($match[2]);
-                    if ($key === 'segment') {
-                        $lopMeta[$key] = array_map('trim', explode(',', $val));
-                    } else {
-                        $lopMeta[$key] = $val;
+                    // Detect LOP Meta fields
+                    if (preg_match('/^(segment|program_type|sto|branch|area|ihld_id|package_id|job_description)\s*:\s*(.+)$/i', $rawValue, $match)) {
+                        $key = strtolower(trim($match[1]));
+                        $val = trim($match[2]);
+                        if ($key === 'segment') {
+                            $lopMeta[$key] = array_map('trim', explode(',', $val));
+                        } else {
+                            $lopMeta[$key] = $val;
+                        }
+                    }
+
+                    if ($project === '' && preg_match('/^(?:project|nama\s*lop)\s*:?$/i', $rawValue)) {
+                        for ($projectIndex = $index + 1; $projectIndex <= $highestColumnIndex; $projectIndex++) {
+                            $projectColumn = Coordinate::stringFromColumnIndex($projectIndex);
+                            $projectCandidate = trim((string) $sheet->getCell("{$projectColumn}{$row}")->getCalculatedValue());
+                            if ($projectCandidate !== '' && $projectCandidate !== ':') {
+                                $project = $projectCandidate;
+                                break;
+                            }
+                        }
+                    }
+
+                    if ($packageCode === null && preg_match('/(paket|tif)[\s:_-]*(\d+)\b/i', $rawValue, $match)) {
+                        $packageCode = $match[2];
+                        $packageLabel = mb_strtoupper($match[1]).'-'.$match[2];
                     }
                 }
 
-                if ($project === '' && preg_match('/^(?:project|nama\s*lop)\s*:?$/i', $rawValue)) {
-                    for ($projectIndex = $index + 1; $projectIndex <= $highestColumnIndex; $projectIndex++) {
-                        $projectColumn = Coordinate::stringFromColumnIndex($projectIndex);
-                        $projectCandidate = trim((string) $sheet->getCell("{$projectColumn}{$row}")->getCalculatedValue());
-                        if ($projectCandidate !== '' && $projectCandidate !== ':') {
-                            $project = $projectCandidate;
-                            break;
+                if (isset($candidate['designator'], $candidate['qty'])) {
+                    $headerRow = $row;
+                    $columns = $candidate;
+                    break;
+                }
+            }
+
+            // Auto-compute LOP Meta
+            if ($project !== '' && empty($lopMeta['program_type'])) {
+                $lopMeta['program_type'] = $this->detectProgramType($project);
+            }
+
+            // Fallback to parseProjectName if LOP meta incomplete (missing STO, segment, or incident)
+            if (! empty($project)) {
+                $projectParsed = $this->parseProjectName($project);
+                if ($projectParsed !== null) {
+                    // Merge project-parsed data (header values take precedence)
+                    foreach ($projectParsed as $key => $value) {
+                        if (! isset($lopMeta[$key]) || $lopMeta[$key] === null) {
+                            $lopMeta[$key] = $value;
                         }
                     }
                 }
-
-                if ($packageCode === null && preg_match('/(paket|tif)[\s:_-]*(\d+)\b/i', $rawValue, $match)) {
-                    $packageCode = $match[2];
-                    $packageLabel = mb_strtoupper($match[1]).'-'.$match[2];
-                }
             }
 
-            if (isset($candidate['designator'], $candidate['qty'])) {
-                $headerRow = $row;
-                $columns = $candidate;
-                break;
+            if ($headerRow === null) {
+                $spreadsheet->disconnectWorksheets();
+                throw new RuntimeException('Header DESIGNATOR dan QTY/VOL tidak ditemukan.');
             }
-        }
 
-        // Auto-compute LOP Meta
-        if ($project !== '' && empty($lopMeta['program_type'])) {
-            $lopMeta['program_type'] = $this->detectProgramType($project);
-        }
+            if ($project === '') {
+                $spreadsheet->disconnectWorksheets();
+                throw new RuntimeException('Nama PROJECT/Nama LOP tidak ditemukan pada file BOQ.');
+            }
 
-        // Fallback to parseProjectName if LOP meta incomplete (missing STO, segment, or incident)
-        if (! empty($project)) {
-            $projectParsed = $this->parseProjectName($project);
-            if ($projectParsed !== null) {
-                // Merge project-parsed data (header values take precedence)
-                foreach ($projectParsed as $key => $value) {
-                    if (! isset($lopMeta[$key]) || $lopMeta[$key] === null) {
-                        $lopMeta[$key] = $value;
+            if ($packageCode === null) {
+                $spreadsheet->disconnectWorksheets();
+                throw new RuntimeException('Informasi TIF/Paket tidak ditemukan pada header HARGA SATUAN file BOQ.');
+            }
+
+            $flatPriceColumn = $columns['unit_price'] ?? null;
+            $materialPriceColumn = null;
+            $servicePriceColumn = null;
+            $dataStart = $headerRow + 1;
+
+            if ($flatPriceColumn === null) {
+                $dataStart = $headerRow + 2;
+                for ($index = 1; $index <= $highestColumnIndex; $index++) {
+                    $column = Coordinate::stringFromColumnIndex($index);
+                    $sub = strtolower(trim((string) $sheet->getCell($column.($headerRow + 1))->getValue()));
+                    if ($sub === 'material' && $materialPriceColumn === null) {
+                        $materialPriceColumn = $column;
+                    }
+                    if ($sub === 'jasa' && $servicePriceColumn === null) {
+                        $servicePriceColumn = $column;
                     }
                 }
+                $materialPriceColumn ??= 'E';
+                $servicePriceColumn ??= 'F';
             }
-        }
 
-        if ($headerRow === null) {
-            $spreadsheet->disconnectWorksheets();
-            throw new RuntimeException('Header DESIGNATOR dan QTY/VOL tidak ditemukan.');
-        }
+            $rows = [];
+            $itemNameColumn = $columns['job_description'] ?? 'C';
+            $unitColumn = $columns['satuan'] ?? $columns['unit'] ?? 'D';
 
-        if ($project === '') {
-            $spreadsheet->disconnectWorksheets();
-            throw new RuntimeException('Nama PROJECT/Nama LOP tidak ditemukan pada file BOQ.');
-        }
-
-        if ($packageCode === null) {
-            $spreadsheet->disconnectWorksheets();
-            throw new RuntimeException('Informasi TIF/Paket tidak ditemukan pada header HARGA SATUAN file BOQ.');
-        }
-
-        $flatPriceColumn = $columns['unit_price'] ?? null;
-        $materialPriceColumn = null;
-        $servicePriceColumn = null;
-        $dataStart = $headerRow + 1;
-
-        if ($flatPriceColumn === null) {
-            $dataStart = $headerRow + 2;
-            for ($index = 1; $index <= $highestColumnIndex; $index++) {
-                $column = Coordinate::stringFromColumnIndex($index);
-                $sub = strtolower(trim((string) $sheet->getCell($column.($headerRow + 1))->getValue()));
-                if ($sub === 'material' && $materialPriceColumn === null) {
-                    $materialPriceColumn = $column;
+            // Template BOQ operasional menaruh VOL pada baris designator induk
+            // (contoh SC-OF-SM-24), sementara harga material/jasa berada pada
+            // baris M-SC-OF-SM-24 dan J-SC-OF-SM-24 dengan VOL 0. Simpan volume
+            // induk agar dapat diwariskan ke kedua baris detail tersebut.
+            $parentQuantities = [];
+            for ($row = $dataStart; $row <= $highestRow; $row++) {
+                $code = trim((string) $sheet->getCell($columns['designator'].$row)->getCalculatedValue());
+                if ($code === '' || preg_match('/^[MJ]-/i', $code)) {
+                    continue;
                 }
-                if ($sub === 'jasa' && $servicePriceColumn === null) {
-                    $servicePriceColumn = $column;
+
+                $qty = $sheet->getCell($columns['qty'].$row)->getCalculatedValue();
+                if (($this->normalizeNumber($qty) ?? 0) > 0) {
+                    $parentQuantities[mb_strtoupper($code)] = $qty;
                 }
             }
-            $materialPriceColumn ??= 'E';
-            $servicePriceColumn ??= 'F';
-        }
 
-        $rows = [];
-        $itemNameColumn = $columns['job_description'] ?? 'C';
-        $unitColumn = $columns['satuan'] ?? $columns['unit'] ?? 'D';
+            for ($row = $dataStart; $row <= $highestRow; $row++) {
+                $code = trim((string) $sheet->getCell($columns['designator'].$row)->getCalculatedValue());
+                $qty = $sheet->getCell($columns['qty'].$row)->getCalculatedValue();
 
-        // Template BOQ operasional menaruh VOL pada baris designator induk
-        // (contoh SC-OF-SM-24), sementara harga material/jasa berada pada
-        // baris M-SC-OF-SM-24 dan J-SC-OF-SM-24 dengan VOL 0. Simpan volume
-        // induk agar dapat diwariskan ke kedua baris detail tersebut.
-        $parentQuantities = [];
-        for ($row = $dataStart; $row <= $highestRow; $row++) {
-            $code = trim((string) $sheet->getCell($columns['designator'].$row)->getCalculatedValue());
-            if ($code === '' || preg_match('/^[MJ]-/i', $code)) {
-                continue;
+                if ($code === '' || ! preg_match('/^[MJ]-/i', $code)) {
+                    continue;
+                }
+
+                $parentCode = mb_strtoupper(substr($code, 2));
+                if (($this->normalizeNumber($qty) ?? 0) <= 0 && isset($parentQuantities[$parentCode])) {
+                    $qty = $parentQuantities[$parentCode];
+                }
+
+                $price = $flatPriceColumn !== null
+                    ? $sheet->getCell($flatPriceColumn.$row)->getCalculatedValue()
+                    : $sheet->getCell((str_starts_with($code, 'J-') ? $servicePriceColumn : $materialPriceColumn).$row)->getCalculatedValue();
+
+                $rows[] = [
+                    'row_number' => $row,
+                    'designator' => $code,
+                    'item_name' => trim((string) $sheet->getCell($itemNameColumn.$row)->getCalculatedValue()),
+                    'unit' => trim((string) $sheet->getCell($unitColumn.$row)->getCalculatedValue()),
+                    'type' => str_starts_with(mb_strtoupper($code), 'J-') ? 'JASA' : 'MATERIAL',
+                    'qty' => $qty,
+                    'unit_price' => $price,
+                ];
             }
 
-            $qty = $sheet->getCell($columns['qty'].$row)->getCalculatedValue();
-            if (($this->normalizeNumber($qty) ?? 0) > 0) {
-                $parentQuantities[mb_strtoupper($code)] = $qty;
-            }
-        }
+            $spreadsheet->disconnectWorksheets();
 
-        for ($row = $dataStart; $row <= $highestRow; $row++) {
-            $code = trim((string) $sheet->getCell($columns['designator'].$row)->getCalculatedValue());
-            $qty = $sheet->getCell($columns['qty'].$row)->getCalculatedValue();
-
-            if ($code === '' || ! preg_match('/^[MJ]-/i', $code)) {
-                continue;
+            if ($rows === []) {
+                throw new RuntimeException('Tidak ada item BOQ dengan qty lebih dari 0.');
             }
 
-            $parentCode = mb_strtoupper(substr($code, 2));
-            if (($this->normalizeNumber($qty) ?? 0) <= 0 && isset($parentQuantities[$parentCode])) {
-                $qty = $parentQuantities[$parentCode];
+            // Extract first item_name for default job_description if not provided
+            if (empty($lopMeta['job_description'])) {
+                $firstItem = collect($rows)->first(fn ($r) => ($this->normalizeNumber($r['qty']) ?? 0) > 0);
+                $lopMeta['job_description'] = $firstItem['item_name'] ?? "Pekerjaan BOQ {$project}";
             }
 
-            $price = $flatPriceColumn !== null
-                ? $sheet->getCell($flatPriceColumn.$row)->getCalculatedValue()
-                : $sheet->getCell((str_starts_with($code, 'J-') ? $servicePriceColumn : $materialPriceColumn).$row)->getCalculatedValue();
-
-            $rows[] = [
-                'row_number' => $row,
-                'designator' => $code,
-                'item_name' => trim((string) $sheet->getCell($itemNameColumn.$row)->getCalculatedValue()),
-                'unit' => trim((string) $sheet->getCell($unitColumn.$row)->getCalculatedValue()),
-                'type' => str_starts_with(mb_strtoupper($code), 'J-') ? 'JASA' : 'MATERIAL',
-                'qty' => $qty,
-                'unit_price' => $price,
+            return [
+                'meta' => [
+                    'project' => $project,
+                    'package_code' => $packageCode,
+                    'package_label' => $packageLabel,
+                    'lop_meta' => $lopMeta,
+                    'sto' => $lopMeta['sto'] ?? null,
+                ],
+                'rows' => $rows,
             ];
+        } finally {
+            $spreadsheet->disconnectWorksheets();
         }
-
-        $spreadsheet->disconnectWorksheets();
-
-        if ($rows === []) {
-            throw new RuntimeException('Tidak ada item BOQ dengan qty lebih dari 0.');
-        }
-
-        // Extract first item_name for default job_description if not provided
-        if (empty($lopMeta['job_description'])) {
-            $firstItem = collect($rows)->first(fn ($r) => ($this->normalizeNumber($r['qty']) ?? 0) > 0);
-            $lopMeta['job_description'] = $firstItem['item_name'] ?? "Pekerjaan BOQ {$project}";
-        }
-
-        return [
-            'meta' => [
-                'project' => $project,
-                'package_code' => $packageCode,
-                'package_label' => $packageLabel,
-                'lop_meta' => $lopMeta,
-                'sto' => $lopMeta['sto'] ?? null,
-            ],
-            'rows' => $rows,
-        ];
     }
 
     private function resolveLop(string $project, User $actor): ?QeLop

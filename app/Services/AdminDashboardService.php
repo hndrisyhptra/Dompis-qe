@@ -157,14 +157,18 @@ class AdminDashboardService
     {
         $user->loadMissing('serviceAreas');
         $scope = implode('|', [
+            $user->getKey(),
+            $user->role_id ?? $user->role?->getKey(),
+            $user->status,
             $user->admin_scope_type?->value ?? '',
             $user->area_id ?? '',
             $user->region_id ?? '',
             $user->branch_id ?? '',
+            $user->service_area_id ?? '',
             $user->serviceAreas->pluck('id_service_area')->sort()->implode(','),
         ]);
 
-        return 'dashboard:incident-coverage:v1:'.sha1($scope);
+        return 'dashboard:incident-coverage:v2:'.sha1($scope);
     }
 
     public function monitoringSummary(User $user, array $filters): array

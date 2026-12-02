@@ -20,6 +20,24 @@ function editor(settings = {}, available = options) {
     ]), encode(available), settings);
 }
 
+test('baris BOQ berbagi objek katalog dan pencarian tetap membatasi hasil dengan item terpilih di depan', () => {
+    const window = {};
+    let decodes = 0;
+    vm.runInNewContext(component, { window, atob: value => { decodes++; return atob(value); }, btoa, document: { querySelector: () => null } });
+    const available = Array.from({ length: 200 }, (_, i) => ({ id: i + 1, code: `M-${i}`, name: `Material ${i}`, type: 'MATERIAL' }));
+    const encoded = encode(available);
+    const first = window.boqEditor(encode([]), encoded, { materialOnly: true });
+    const second = window.boqEditor(encode([]), encoded, { materialOnly: true });
+    assert.equal(decodes, 3); // Two small item lists, one master catalog.
+    assert.equal(first.options[0], second.options[0]);
+    assert.equal(first.filteredOptions('material', 200).length, 60);
+    assert.equal(first.filteredOptions('material', 200)[0].id, 200);
+    assert.equal(first.selectedOptionLabel(200), 'M-199 · Material 199');
+    const changed = window.boqEditor(encode([]), encode([{ id: 201, code: 'M-NEW', name: 'New', type: 'MATERIAL' }]), {});
+    assert.equal(changed.options.length, 1);
+    assert.equal(changed.options[0].id, 201);
+});
+
 test('jasa ditutup untuk OPEX meski designator jasa termasuk pengecualian aktual', () => {
     const actual = editor({ materialOnly: true }, [...options, { id: 4, code: 'J-Coring', name: 'Coring', type: 'JASA', fixed_actual: true }]);
     assert.deepEqual(Array.from(actual.options, value => value.code), ['M-KEEP', 'M-REMOVE']);

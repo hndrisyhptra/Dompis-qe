@@ -68,9 +68,8 @@ class LopController extends Controller
 
         $query = QeLop::query()
             ->with([
-                'creator', 'activeAssignment.technician', 'assignments.technician',
-                'assignments.assigner', 'histories.user', 'materialReservation.items.designator',
-                'survey', 'evidences.uploader', 'boq.items.designator',
+                'activeAssignment.technician', 'materialReservation.items.designator.type',
+                'survey', 'evidences', 'boq.items.designator.type',
             ])
             ->where('status_lop', '!=', LopStatus::COMPLETED->value);
 
@@ -129,7 +128,6 @@ class LopController extends Controller
 
         return view('lop.index', [
             'lops' => $lops,
-            'technicians' => $this->activeTechnicians(),
             'search' => $search,
             'statusFilter' => $status,
             'programFilter' => $program,
@@ -161,25 +159,46 @@ class LopController extends Controller
 
         $this->authorize('viewAny', QeLop::class);
 
-        $query = QeLop::query()
-            ->with([
-                'creator', 'activeAssignment.technician', 'assignments.technician',
-                'assignments.assigner', 'histories.user', 'materialReservation.items.designator',
-                'survey', 'evidences.uploader', 'boq.items.designator',
-            ])
-            ->where('status_lop', LopStatus::COMPLETED->value);
+        $query = QeLop::query()->where('status_lop', LopStatus::COMPLETED->value);
 
         $query = $this->scopeForUser($query, $request);
 
         $lops = $query->latest()->paginate(20)->withQueryString();
         $this->visibility->prepareForView($request->user(), $lops->getCollection());
-        foreach ($lops->getCollection() as $lop) {
-            $lop->setAttribute('progress_summary', $this->progressService->summary($lop));
-            $lop->setAttribute('approval_summary', $this->approvalService->summary($lop));
-        }
 
         return view('lop.history', [
             'lops' => $lops,
+        ]);
+    }
+
+    /** Heavy dialog data is fetched only when its action is opened. */
+    public function modal(Request $request, QeLop $qe_lop, string $kind): View
+    {
+        $this->authorize('view', $qe_lop);
+        $prefix = match ($kind) {
+            'detail' => 'lop-detail-', 'tracking' => 'lop-tracking-',
+            'assign' => 'assign-technician-', 'request-letter' => 'request-letter-',
+            default => abort(404),
+        };
+        if ($kind === 'assign') {
+            $this->authorize('assign', $qe_lop);
+            $qe_lop->loadMissing('activeAssignment.technician');
+        } elseif ($kind === 'tracking') {
+            $qe_lop->loadMissing(['histories.user', 'assignments.technician', 'assignments.assigner']);
+        } elseif ($kind === 'request-letter') {
+            abort_unless($qe_lop->program_type->usesProjectStatus(), 404);
+            $this->authorize('uploadEvidence', $qe_lop);
+            $qe_lop->loadMissing('evidences.uploader');
+        } else {
+            $qe_lop->loadMissing(['creator', 'activeAssignment.technician', 'branchRef', 'serviceArea', 'boq.items.designator.type', 'materialReservation.items.designator.type', 'survey', 'evidences']);
+            $qe_lop->setAttribute('progress_summary', $this->progressService->summary($qe_lop));
+        }
+
+        return view('program.partials.modal', [
+            'kind' => $kind, 'lop' => $qe_lop, 'modalId' => $prefix.$qe_lop->getKey(),
+            'technicians' => $kind === 'assign' ? $this->activeTechnicians() : collect(),
+            'returnTo' => 'index',
+            'returnUrl' => LopReturnDestination::resolve($request, route('lop.index', [], false)),
         ]);
     }
 

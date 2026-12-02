@@ -141,8 +141,8 @@ class ProgramController extends Controller
 
         $query = $base
             ->with([
-                'activeAssignment.technician', 'materialReservation.items.designator',
-                'evidences', 'branchRef', 'serviceArea', 'survey', 'boq.items.designator',
+                'activeAssignment.technician', 'materialReservation.items.designator.type',
+                'evidences', 'branchRef', 'serviceArea', 'survey', 'boq.items.designator.type',
             ]);
 
         if ($bucketFilter !== '') {
@@ -212,7 +212,7 @@ class ProgramController extends Controller
         } else {
             $qe_lop->loadMissing([
                 'creator', 'activeAssignment.technician', 'branchRef', 'serviceArea',
-                'boq.items.designator', 'materialReservation.items.designator', 'survey', 'evidences',
+                'boq.items.designator.type', 'materialReservation.items.designator.type', 'survey', 'evidences',
             ]);
             $qe_lop->setAttribute('progress_summary', $this->progressService->summary($qe_lop));
         }

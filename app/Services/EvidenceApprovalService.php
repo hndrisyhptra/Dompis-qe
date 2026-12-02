@@ -103,10 +103,6 @@ class EvidenceApprovalService
         $this->withSummaryCounts($query);
 
         $query->with(['activeAssignment.technician', 'activeAssignment.assigner'])
-            ->with(['evidences' => function ($query) use ($evidenceFilter): void {
-                $evidenceFilter($query);
-                $query->with(['designator', 'uploader', 'reviewer'])->latest();
-            }])
             ->withCount([
                 // Evidence yang sudah pernah ditolak lalu diunggah ulang teknisi
                 // (jalur replace menaruh metadata.replaced_at) & kini menunggu review.
@@ -236,15 +232,20 @@ class EvidenceApprovalService
         $lopIds = (clone $lopQuery)->select('qe_lops.id_qe_lops');
         $evidenceQuery = $this->onlyReviewable(QeEvidence::query()->whereIn('qe_lop_id', $lopIds));
 
-        return [
-            'lop_pending' => (clone $lopQuery)->whereHas('evidences', fn (Builder $query) => $this->onlyReviewable($query)->where('status', EvidenceStatus::PENDING))->count(),
-            'evidence_pending' => (clone $evidenceQuery)->where('status', EvidenceStatus::PENDING)->count(),
-            'lop_approved' => (clone $lopQuery)
-                ->whereHas('evidences', fn (Builder $query) => $this->onlyReviewable($query))
-                ->whereDoesntHave('evidences', fn (Builder $query) => $this->onlyReviewable($query)->where('status', '!=', EvidenceStatus::APPROVED))
-                ->count(),
-            'evidence_rejected' => (clone $evidenceQuery)->where('status', EvidenceStatus::REJECTED)->count(),
-        ];
+        $groups = $evidenceQuery->reorder()->toBase()
+            ->select('qe_lop_id')
+            ->selectRaw('SUM(CASE WHEN status = ? THEN 1 ELSE 0 END) as pending_count', [EvidenceStatus::PENDING->value])
+            ->selectRaw('SUM(CASE WHEN status != ? THEN 1 ELSE 0 END) as unapproved_count', [EvidenceStatus::APPROVED->value])
+            ->selectRaw('SUM(CASE WHEN status = ? THEN 1 ELSE 0 END) as rejected_count', [EvidenceStatus::REJECTED->value])
+            ->groupBy('qe_lop_id');
+        $stats = DB::query()->fromSub($groups, 'approval_groups')
+            ->selectRaw('COALESCE(SUM(CASE WHEN pending_count > 0 THEN 1 ELSE 0 END), 0) as lop_pending')
+            ->selectRaw('COALESCE(SUM(pending_count), 0) as evidence_pending')
+            ->selectRaw('COALESCE(SUM(CASE WHEN unapproved_count = 0 THEN 1 ELSE 0 END), 0) as lop_approved')
+            ->selectRaw('COALESCE(SUM(rejected_count), 0) as evidence_rejected')
+            ->first();
+
+        return array_map('intval', (array) $stats);
     }
 
     private function applyFilters(Builder $query, User $user, array $filters): void

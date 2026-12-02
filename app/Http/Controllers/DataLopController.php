@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers;
 
+use App\Enums\EvidenceCategory;
 use App\Enums\LopStatus;
 use App\Enums\ProgramType;
 use App\Enums\UserRole;
@@ -9,9 +10,9 @@ use App\Exports\DataLopExport;
 use App\Http\Requests\DataLopFilterRequest;
 use App\Http\Requests\DeleteLopRequest;
 use App\Http\Requests\StoreInseraEvidenceRequest;
-use App\Models\ServiceArea;
 use App\Models\Branch;
 use App\Models\QeLop;
+use App\Models\ServiceArea;
 use App\Services\AissBoqExportService;
 use App\Services\DataLopService;
 use App\Services\EvidenceService;
@@ -40,7 +41,11 @@ class DataLopController extends Controller
 
         $filters = $this->data->filters($request->validated());
         $query = $this->data->query($request->user(), $filters)
-            ->with(['creator', 'activeAssignment.technician', 'boq', 'materialReservation.items', 'evidences.uploader']);
+            ->with([
+                'creator:id_user,name', 'activeAssignment.technician', 'boq',
+                'materialReservation' => fn ($reservation) => $reservation->withCount('items'),
+                'evidences' => fn ($evidences) => $evidences->whereIn('category', [EvidenceCategory::INSERA, EvidenceCategory::REQUEST_LETTER, EvidenceCategory::BA_BONGKAR])->with('uploader'),
+            ]);
 
         $branchQuery = Branch::query()->orderBy('name');
         if ($request->user()->hasRole(UserRole::ADMIN)) {

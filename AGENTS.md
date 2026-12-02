@@ -25,12 +25,16 @@ Permintaan eksplisit seperti “perbaiki”, “implementasikan”, atau “lanj
 - BEFORE, PROGRESS, dan AFTER hanya boleh menunjuk designator dalam reservasi LOP.
 - Evidence rejected tidak memenuhi checklist sampai diganti dan direview ulang.
 - LOP hanya `completed` setelah semua evidence workflow yang dapat direview approved. Dokumen pendukung `request_letter` dikecualikan dari antrean dan perhitungan approval.
-- `status_project` hanya untuk Preventive/Relok: `usulan` sebelum assignment dan `on_going` setelah assignment. Recovery memakai `null`.
+- Lima program aktif: Recovery, Preventive, Relok Utilitas, Relok Tiang, Kuratif. `status_project` untuk Preventive/Relok/Kuratif: `usulan` sebelum assignment dan `on_going` setelah assignment. Recovery memakai `null`.
 - Scope ADMIN wajib memakai `LopVisibilityService`: Area, Region, Branch, atau multi Service Area.
 - Pertahankan fallback legacy `qe_lops.branch` dan `qe_lops.sto` selama data foreign key belum seluruhnya dibackfill.
 - BOQ adalah snapshot. Jangan menghitung ulang histori BOQ memakai harga master terbaru.
+- JASA baru mengikuti `qe_lops.budget_type`: CAPEX boleh MATERIAL/JASA, OPEX hanya MATERIAL. Default Relok Utilitas/Kuratif CAPEX; program lain OPEX. Tiga jasa khusus bukan pengecualian penambahan OPEX. Data jasa legacy tidak dihapus massal; saat dipertahankan gunakan payload item snapshot lengkap, bukan DTO audit history yang ringkas (perbaikan 2 Desember).
+- Qty actual integer 0 sampai qty reservasi; semua JASA eksplisit di reservasi memerlukan actual dan evidence Progress/After. Pasangan virtual M→J hanya Relok Utilitas dan tidak boleh menghitung JASA eksplisit dua kali.
 - Revenue realisasi hanya menghitung LOP `completed`; Recovery tidak memiliki plan.
-- Paket regional: JATIM/JATENG DIY -> Paket-5, BALNUS -> Paket-10.
+- Paket resolver regional: JATIM/JATENG DIY -> Paket-5; BALNUS Denpasar/Bali -> Paket-10; Flores/Kupang/Mataram -> Paket-12; BALNUS lain fallback Paket-10. Fallback Revenue NUSRA diselaraskan pada optimasi 2 Desember; pertahankan regression dan harga snapshot.
+- Workflow teknisi memiliki enam tahap termasuk keputusan BA Bongkar Ya/Tidak dan review paket BA oleh Admin. Warehouse bukan role aktif; review BA tidak boleh dipecah melalui endpoint evidence generik.
+- Hapus LOP melalui `LopService` untuk mengarsipkan incident ke `deleted_incident`, mengakhiri assignment dan soft delete. Incident yang telah diarsipkan dapat dipakai LOP baru; jangan memakai delete model langsung sebagai pengganti.
 - File evidence asli mempertahankan nama/MIME/ekstensi; thumbnail boleh WebP.
 
 ## 3. Pola implementasi
@@ -49,6 +53,7 @@ Permintaan eksplisit seperti “perbaiki”, “implementasikan”, atau “lanj
 
 - Jangan menjalankan `migrate`, seeder, rollback, `migrate:fresh`, `db:wipe`, atau write query tanpa izin eksplisit user.
 - Audit read-only dimulai dengan `php artisan migrate:status` dan `php artisan db:table <table>`.
+- Untuk bottleneck menu gunakan juga `php artisan dompis:audit-performance --source` (metadata/EXPLAIN read-only). Tabel ticket lokal tidak memiliki indeks pada audit 2 Desember; jangan menganggap kondisi aaPanel sama atau menambah indeks sumber tanpa izin eksplisit.
 - Jangan menganggap database lokal sama dengan produksi.
 - Sebelum migration produksi: pastikan file sudah di-commit, backup/tag tersedia, target branch benar, dan rollback realistis.
 - Migration `2026_10_02_000001_expand_boq_item_name_columns.php` penting untuk BOQ dengan uraian lebih dari 255 karakter.
@@ -75,6 +80,7 @@ Pilih test sesuai risiko:
 - Evidence: `EvidenceWorkflowTest`, `EvidenceAsyncUploadTest`, `EvidencePermissionTest`.
 - Import/BOQ: `BulkImportAndBoqTest`, `LopExcelImportTest`.
 - Dashboard: `AdminDashboardTest`.
+- BA Bongkar: `BaBongkarWorkflowTest`; Monitoring Incident/Exclude: `TicketCoverageTest`, `IncidentExcludeTest`, `TicketExcludeMonitoringTest`.
 - Revenue: `RevenueDashboardTest`.
 - User: `UserManagementWorkflowTest`, `UserPermissionTest`.
 
@@ -89,6 +95,10 @@ git diff --check
 ```
 
 Gunakan full suite untuk perubahan lintas modul. Test memakai SQLite dan queue sync; lakukan verifikasi environment terpisah untuk MySQL, worker, Nginx, dan storage.
+
+Verifikasi worktree 2 Desember 2026 di atas `fc076c4`: PHP 640/677 lulus (31 failure, 6 error), frontend 63/70. Daftar kegagalan sama dengan baseline audit 1 Desember (PHP 615/652, frontend 58/65). Baca bagian 8–9 handover sebelum menyimpulkan kegagalan baru atau mengganti expectation lama. Full suite ekspor memerlukan limit memori 512 MB pada runtime audit. Isolasi koneksi utama SQLite, cache/session array dan path cache/view test dari aplikasi operasional; sebagian test sumber ticket masih memerlukan mock eksternal yang lengkap.
+
+Optimasi 2 Desember menambah `MenuPerformanceTest`, memperluas `QueryOptimizationTest`, dan regression frontend katalog BOQ/refresh monitoring. Cache agregat monitoring dinonaktifkan secara default di phpunit.xml; test expiry/isolasi mengaktifkannya eksplisit. Hasil terbaru ada di bagian 9 handover. Batas query sumber harus mendukung MySQL dan MariaDB, bukan hanya optimizer hint MySQL.
 
 ## 7. Selesai kerja
 

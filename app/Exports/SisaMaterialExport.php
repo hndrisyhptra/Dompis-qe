@@ -3,7 +3,8 @@
 namespace App\Exports;
 
 use App\Services\MaterialReportService;
-use Maatwebsite\Excel\Concerns\FromArray;
+use Generator;
+use Maatwebsite\Excel\Concerns\FromGenerator;
 use Maatwebsite\Excel\Concerns\ShouldAutoSize;
 use Maatwebsite\Excel\Concerns\WithHeadings;
 use Maatwebsite\Excel\Concerns\WithMapping;
@@ -13,7 +14,7 @@ use Maatwebsite\Excel\Concerns\WithTitle;
  * Export .xlsx Laporan Sisa Material. Lihat BoqActualExport - bentuknya sama,
  * beda hanya kolom & judul sheet.
  */
-class SisaMaterialExport implements FromArray, ShouldAutoSize, WithHeadings, WithMapping, WithTitle
+class SisaMaterialExport implements FromGenerator, ShouldAutoSize, WithHeadings, WithMapping, WithTitle
 {
     public function __construct(
         private readonly MaterialReportService $service,
@@ -26,6 +27,11 @@ class SisaMaterialExport implements FromArray, ShouldAutoSize, WithHeadings, Wit
     public function array(): array
     {
         return $this->service->flatten($this->payload, $this->report, $this->mode);
+    }
+
+    public function generator(): Generator
+    {
+        yield from $this->service->flattenRows($this->payload, $this->report, $this->mode);
     }
 
     /** @return array<int, string> */

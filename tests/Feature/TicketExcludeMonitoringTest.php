@@ -371,7 +371,8 @@ class TicketExcludeMonitoringTest extends TestCase
                 return true;
             });
         $queries = $source->getQueryLog();
-        $this->assertCount(3, $queries);
+        // The matrix groups also supply the exact pagination total.
+        $this->assertCount(2, $queries);
         $this->assertStringContainsString('limit 25 offset 25', end($queries)['query']);
     }
 

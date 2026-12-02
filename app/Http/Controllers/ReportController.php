@@ -279,12 +279,11 @@ class ReportController extends Controller
     {
         $cols = $this->service->columns($report, $mode, $payload['priced']);
         $keys = array_keys($cols);
-        $rows = $this->service->flatten($payload, $report, $mode);
 
-        return response()->streamDownload(function () use ($cols, $keys, $rows) {
+        return response()->streamDownload(function () use ($cols, $keys, $payload, $report, $mode) {
             $out = fopen('php://output', 'w');
             fputcsv($out, array_values($cols));
-            foreach ($rows as $row) {
+            foreach ($this->service->flattenRows($payload, $report, $mode) as $row) {
                 fputcsv($out, array_map(fn ($k) => $row[$k] ?? '', $keys));
             }
             fclose($out);

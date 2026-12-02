@@ -12,6 +12,7 @@ use App\Services\EvidenceArchiveService;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\Storage;
+use Mockery;
 use RuntimeException;
 use Tests\TestCase;
 use ZipArchive;
@@ -45,6 +46,41 @@ class EvidenceArchiveTest extends TestCase
             'metadata' => ['original_name' => $file],
             'status' => $status,
         ]);
+    }
+
+    public function test_remote_photos_are_streamed_to_zip_without_loading_full_files_into_memory(): void
+    {
+        $admin = User::factory()->role('SUPER_ADMIN')->create();
+        $lop = $this->completedLop($admin);
+        $photo = QeEvidence::create([
+            'qe_lop_id' => $lop->getKey(), 'uploaded_by' => $admin->getKey(),
+            'step' => 'AFTER', 'type' => 'PHOTO', 'category' => 'after',
+            'file_path' => 'remote/photo.jpg', 'status' => 'approved',
+        ]);
+        $bytes = str_repeat('original-photo-content', 4096);
+        $remote = Mockery::mock();
+        $remote->shouldReceive('exists')->with($photo->file_path)->once()->andReturnTrue();
+        $remote->shouldReceive('path')->once()->andThrow(new RuntimeException('Remote storage'));
+        $remote->shouldNotReceive('get');
+        $remote->shouldReceive('readStream')->with($photo->file_path)->once()->andReturnUsing(function () use ($bytes) {
+            $stream = fopen('php://temp', 'w+b');
+            fwrite($stream, $bytes);
+            rewind($stream);
+
+            return $stream;
+        });
+        Storage::shouldReceive('disk')->with(config('evidence.disk', 'public'))->andReturn($remote);
+        $before = glob(sys_get_temp_dir().'/lop_evd_src_*');
+        [$path] = app(EvidenceArchiveService::class)->build($lop);
+        try {
+            $zip = new ZipArchive;
+            $this->assertTrue($zip->open($path));
+            $this->assertSame($bytes, $zip->getFromIndex(0));
+            $zip->close();
+            $this->assertSame($before, glob(sys_get_temp_dir().'/lop_evd_src_*'));
+        } finally {
+            @unlink($path);
+        }
     }
 
     public function test_service_builds_zip_named_after_lop_with_matching_folder_and_only_images(): void
