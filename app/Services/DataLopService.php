@@ -7,11 +7,16 @@ use App\Models\ServiceArea;
 use App\Models\User;
 use Generator;
 use Illuminate\Database\Eloquent\Builder;
+use Illuminate\Database\Eloquent\Collection as EloquentCollection;
+use Illuminate\Support\Carbon;
 use PhpOffice\PhpSpreadsheet\Shared\Date;
 
 class DataLopService
 {
-    public function __construct(private readonly LopVisibilityService $visibility) {}
+    public function __construct(
+        private readonly LopVisibilityService $visibility,
+        private readonly LopBoqValueService $boqValues,
+    ) {}
 
     public function filters(array $input): array
     {
@@ -33,7 +38,7 @@ class DataLopService
             $query->where(fn (Builder $q) => $q->where('incident', 'like', $search)
                 ->orWhere('nama_lop', 'like', $search)->orWhere('sto', 'like', $search));
         }
-        if (!empty($filters['sto_filter'])) {
+        if (! empty($filters['sto_filter'])) {
             $query->whereIn('sto', $filters['sto_filter']);
         }
         if ($filters['service_area_name'] !== '') {
@@ -68,18 +73,28 @@ class DataLopService
             'boq:id_boq,qe_lop_id,item_count',
             'materialReservation' => fn ($query) => $query->select(['id_reservation', 'qe_lop_id'])->withCount('items'),
         ]);
-        foreach ($query->lazyByIdDesc(250) as $lop) {
-            $count = $lop->boq ? (int) $lop->boq->item_count : (int) ($lop->materialReservation?->items_count ?? 0);
-            $boq = $lop->boq ? 'BOQ Plan' : ($count > 0 ? 'Reservasi Teknisi' : 'Belum ada');
-            yield [
-                $lop->ihld_id, $lop->incident, $lop->nama_lop,
-                $lop->serviceArea?->workzone ?: $lop->sto,
-                $lop->branchRef?->name ?: $lop->branch,
-                $lop->area, $lop->program_type->label(), $lop->segmentLabel(),
-                $lop->budget_type?->value, $lop->status_lop->label(), $lop->status_aiss,
-                $boq, $count, $lop->job_description, $lop->creator?->name,
-                $lop->created_at ? Date::dateTimeToExcel($lop->created_at->copy()->timezone('Asia/Jakarta')) : null,
-            ];
+        foreach ($query->lazyByIdDesc(250)->chunk(250) as $batch) {
+            $lops = new EloquentCollection($batch->all());
+            $boqSummaries = $this->boqValues->summarizeMany($lops);
+
+            foreach ($lops as $lop) {
+                $count = $lop->boq ? (int) $lop->boq->item_count : (int) ($lop->materialReservation?->items_count ?? 0);
+                $boq = $lop->boq ? 'BOQ Plan' : ($count > 0 ? 'Reservasi Teknisi' : 'Belum ada');
+                $hasBoqValueSource = $lop->boq !== null || $count > 0;
+                $boqValue = $hasBoqValueSource ? ($boqSummaries->get($lop->getKey())['grand_total'] ?? null) : null;
+
+                yield [
+                    $lop->ihld_id, $lop->incident,
+                    $lop->reported_date ? Date::dateTimeToExcel(Carbon::parse($lop->reported_date)) : null,
+                    $lop->nama_lop,
+                    $lop->serviceArea?->workzone ?: $lop->sto,
+                    $lop->branchRef?->name ?: $lop->branch,
+                    $lop->area, $lop->program_type->label(), $lop->segmentLabel(),
+                    $lop->budget_type?->value, $lop->status_lop->label(), $lop->status_aiss,
+                    $boq, $count, $boqValue, $lop->job_description, $lop->creator?->name,
+                    $lop->created_at ? Date::dateTimeToExcel($lop->created_at->copy()->timezone('Asia/Jakarta')) : null,
+                ];
+            }
         }
     }
 }
