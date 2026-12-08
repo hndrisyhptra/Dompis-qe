@@ -27,6 +27,8 @@ class DataLopService
             'branch' => trim((string) ($input['branch'] ?? '')),
             'service_area_name' => trim((string) ($input['service_area_name'] ?? '')),
             'sto_filter' => (array) ($input['sto_filter'] ?? []),
+            'date_from' => trim((string) ($input['date_from'] ?? '')),
+            'date_to' => trim((string) ($input['date_to'] ?? '')),
         ];
     }
 
@@ -59,6 +61,12 @@ class DataLopService
             if ($filters[$filter] !== '') {
                 $query->where($column, $filters[$filter]);
             }
+        }
+        if ($filters['date_from'] !== '') {
+            $query->where('reported_date', '>=', $filters['date_from']);
+        }
+        if ($filters['date_to'] !== '') {
+            $query->where('reported_date', '<=', $filters['date_to']);
         }
 
         return $query;

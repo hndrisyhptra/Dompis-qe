@@ -1,4 +1,4 @@
-@props(['branches', 'selected' => []])
+@props(['branches', 'selected' => [], 'compact' => false])
 
 <div x-data="{ 
     open: false, 
@@ -11,11 +11,15 @@
             this.selected.push(val);
         }
     }
-}" @click.outside="open = false" class="relative">
+}" @click.outside="open = false" class="relative min-w-0">
     <button type="button" @click="open = !open" 
-        class="flex min-h-11 w-full items-center justify-between gap-2 rounded-md border border-ink-200 bg-white px-3 text-sm shadow-sm transition hover:border-brand-500 focus:border-brand-500 focus:ring-2 focus:ring-brand-500/20 dark:border-ink-700 dark:bg-ink-900">
-        <span class="truncate text-ink-600 dark:text-ink-300" x-text="selected.length > 0 ? selected.length + ' STO terpilih' : 'Semua STO'"></span>
-        <svg class="h-4 w-4 text-ink-400" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="m6 9 6 6 6-6"/></svg>
+        @class([
+            'flex w-full min-w-0 items-center justify-between rounded-md border border-ink-200 bg-white transition hover:border-brand-500 focus:border-brand-500 focus:ring-2 focus:ring-brand-500/20 dark:border-ink-700 dark:bg-ink-900',
+            'min-h-10 gap-1 px-2 text-xs' => $compact,
+            'min-h-11 gap-2 px-3 text-sm shadow-sm' => ! $compact,
+        ])>
+        <span class="min-w-0 flex-1 truncate text-ink-600 dark:text-ink-300" x-text="selected.length > 0 ? selected.length + ' STO terpilih' : 'Semua STO'"></span>
+        <svg class="h-4 w-4 shrink-0 text-ink-400" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="m6 9 6 6 6-6"/></svg>
     </button>
 
     <div x-show="open" x-cloak class="absolute z-50 mt-2 max-h-80 w-72 overflow-y-auto rounded-xl border border-ink-200 bg-white p-2 shadow-2xl dark:border-ink-700 dark:bg-ink-800" x-transition>

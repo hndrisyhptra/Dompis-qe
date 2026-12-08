@@ -35,15 +35,15 @@
                 <a href="{{ route('data-lops.index') }}" class="shrink-0 text-xs font-bold text-brand-600 hover:text-brand-700">Reset filter</a>
             @endif
         </div>
-        <div class="grid gap-3 sm:grid-cols-2 lg:grid-cols-7">
-            <label class="lg:col-span-2"><span class="mb-1.5 block text-xs font-medium text-ink-600 dark:text-ink-300">Cari LOP</span><input name="q" value="{{ $filters['search'] }}" placeholder="Incident, nama LOP, atau STO" class="min-h-10 w-full rounded-md border border-ink-300 bg-white px-3 text-sm outline-none transition focus:border-brand-500 focus:ring-2 focus:ring-brand-500/15 dark:border-ink-700 dark:bg-ink-950"></label>
-            <label><span class="mb-1.5 block text-xs font-medium text-ink-600 dark:text-ink-300">Program</span><select name="program" class="min-h-10 w-full rounded-md border border-ink-300 bg-white px-3 text-sm outline-none focus:border-brand-500 focus:ring-2 focus:ring-brand-500/15 dark:border-ink-700 dark:bg-ink-950"><option value="">Semua program</option>@foreach($programs as $item)<option value="{{ $item->value }}" @selected($filters['program'] === $item->value)>{{ $item->label() }}</option>@endforeach</select></label>
-            <label><span class="mb-1.5 block text-xs font-medium text-ink-600 dark:text-ink-300">Status</span><select name="status" class="min-h-10 w-full rounded-md border border-ink-300 bg-white px-3 text-sm outline-none focus:border-brand-500 focus:ring-2 focus:ring-brand-500/15 dark:border-ink-700 dark:bg-ink-950"><option value="">Semua status</option>@foreach($statuses as $item)<option value="{{ $item->value }}" @selected($filters['status'] === $item->value)>{{ $item->label() }}</option>@endforeach</select></label>
-            <label class="relative block" x-data="{ open: false, query: '', selected: @js($filters['service_area_name']) }" @click.outside="open = false" @keydown.escape.stop="open = false">
-                <span class="mb-1.5 block text-xs font-medium text-ink-600 dark:text-ink-300">Service Area</span>
+        <div class="grid items-end gap-2 sm:grid-cols-2 lg:grid-cols-4 xl:grid-cols-8">
+            <label class="min-w-0"><span class="mb-1 flex h-8 items-end text-xs font-medium text-ink-600 dark:text-ink-300">Cari LOP</span><input name="q" value="{{ $filters['search'] }}" placeholder="Incident, nama LOP, atau STO" class="min-h-10 w-full rounded-md border border-ink-300 bg-white px-2 text-sm outline-none transition focus:border-brand-500 focus:ring-2 focus:ring-brand-500/15 dark:border-ink-700 dark:bg-ink-950"></label>
+            <label class="min-w-0"><span class="mb-1 flex h-8 items-end text-xs font-medium text-ink-600 dark:text-ink-300">Program</span><select name="program" class="min-h-10 w-full min-w-0 rounded-md border border-ink-300 bg-white px-2 text-xs outline-none focus:border-brand-500 focus:ring-2 focus:ring-brand-500/15 dark:border-ink-700 dark:bg-ink-950"><option value="">Semua program</option>@foreach($programs as $item)<option value="{{ $item->value }}" @selected($filters['program'] === $item->value)>{{ $item->label() }}</option>@endforeach</select></label>
+            <label class="min-w-0"><span class="mb-1 flex h-8 items-end text-xs font-medium text-ink-600 dark:text-ink-300">Status</span><select name="status" class="min-h-10 w-full min-w-0 rounded-md border border-ink-300 bg-white px-2 text-xs outline-none focus:border-brand-500 focus:ring-2 focus:ring-brand-500/15 dark:border-ink-700 dark:bg-ink-950"><option value="">Semua status</option>@foreach($statuses as $item)<option value="{{ $item->value }}" @selected($filters['status'] === $item->value)>{{ $item->label() }}</option>@endforeach</select></label>
+            <label class="relative block min-w-0" x-data="{ open: false, query: '', selected: @js($filters['service_area_name']) }" @click.outside="open = false" @keydown.escape.stop="open = false">
+                <span class="mb-1 flex h-8 items-end text-xs font-medium text-ink-600 dark:text-ink-300">Service Area</span>
                 <input type="hidden" name="service_area_name" :value="selected">
-                <button type="button" @click="open = !open; if (open) $nextTick(() => $refs.serviceAreaSearch.focus())" :aria-expanded="open" aria-haspopup="listbox" aria-controls="service-area-name-options" class="flex min-h-10 w-full items-center justify-between gap-2 rounded-md border border-ink-300 bg-white px-3 text-left text-sm outline-none focus:border-brand-500 focus:ring-2 focus:ring-brand-500/15 dark:border-ink-700 dark:bg-ink-950">
-                    <span class="truncate" :class="selected ? 'text-ink-900 dark:text-white' : 'text-ink-500 dark:text-ink-400'" x-text="selected || 'Semua Service Area'"></span>
+                <button type="button" @click="open = !open; if (open) $nextTick(() => $refs.serviceAreaSearch.focus())" :aria-expanded="open" aria-haspopup="listbox" aria-controls="service-area-name-options" class="flex min-h-10 w-full min-w-0 items-center justify-between gap-1 rounded-md border border-ink-300 bg-white px-2 text-left text-xs outline-none focus:border-brand-500 focus:ring-2 focus:ring-brand-500/15 dark:border-ink-700 dark:bg-ink-950">
+                    <span class="min-w-0 flex-1 truncate" :class="selected ? 'text-ink-900 dark:text-white' : 'text-ink-500 dark:text-ink-400'" x-text="selected || 'Semua Service Area'"></span>
                     <svg aria-hidden="true" class="h-4 w-4 shrink-0 text-ink-400" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="m6 9 6 6 6-6"/></svg>
                 </button>
                 <div x-show="open" x-cloak class="absolute right-0 z-50 mt-1 w-64 max-w-[calc(100vw-2rem)] rounded-md border border-ink-200 bg-white p-2 shadow-lg dark:border-ink-700 dark:bg-ink-900">
@@ -57,11 +57,13 @@
                     </div>
                 </div>
             </label>
-            <label>
-                <span class="mb-1.5 block text-xs font-medium text-ink-600 dark:text-ink-300">STO</span>
-                <x-sto-filter :branches="$branches" :selected="request('sto_filter', [])" />
+            <label class="min-w-0">
+                <span class="mb-1 flex h-8 items-end text-xs font-medium text-ink-600 dark:text-ink-300">STO</span>
+                <x-sto-filter :branches="$branches" :selected="request('sto_filter', [])" compact />
             </label>
-            <div class="flex items-end"><button class="min-h-10 w-full rounded-md bg-ink-900 px-4 text-sm font-semibold text-white transition hover:bg-ink-800 dark:bg-white dark:text-ink-900 dark:hover:bg-ink-100">Terapkan Filter</button></div>
+            <label class="min-w-0"><span class="mb-1 flex h-8 items-end text-xs font-medium leading-4 text-ink-600 dark:text-ink-300">Reported Date dari</span><input type="date" name="date_from" value="{{ $filters['date_from'] }}" aria-label="Reported Date dari" class="min-h-10 w-full min-w-0 rounded-md border border-ink-300 bg-white px-1.5 text-xs outline-none transition focus:border-brand-500 focus:ring-2 focus:ring-brand-500/15 dark:border-ink-700 dark:bg-ink-950"></label>
+            <label class="min-w-0"><span class="mb-1 flex h-8 items-end text-xs font-medium leading-4 text-ink-600 dark:text-ink-300">Reported Date sampai</span><input type="date" name="date_to" value="{{ $filters['date_to'] }}" aria-label="Reported Date sampai" class="min-h-10 w-full min-w-0 rounded-md border border-ink-300 bg-white px-1.5 text-xs outline-none transition focus:border-brand-500 focus:ring-2 focus:ring-brand-500/15 dark:border-ink-700 dark:bg-ink-950"></label>
+            <div class="flex min-w-0 items-end"><button class="min-h-10 w-full rounded-md bg-ink-900 px-2 text-xs font-semibold text-white transition hover:bg-ink-800 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-500 dark:bg-white dark:text-ink-900 dark:hover:bg-ink-100">Terapkan Filter</button></div>
         </div>
         <p class="mt-3 text-xs text-ink-500">Download Excel mengikuti isian filter terkini dan mencakup seluruh hasil dalam scope akses Anda, bukan hanya halaman ini.</p>
     </form>
