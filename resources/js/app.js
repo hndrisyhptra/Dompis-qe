@@ -2068,7 +2068,12 @@ window.dashboardMatrixModal = (
 
         this.incidentCoverageLoading = true;
         try {
-            const response = await fetch(this.incidentCoverageEndpoint, {
+            const coverageUrl = new URL(this.incidentCoverageEndpoint, window.location.origin);
+            ["period", "month", "date_from", "date_to"].forEach((key) => {
+                const value = this.monitoringFilters[key];
+                if (value) coverageUrl.searchParams.set(key, value);
+            });
+            const response = await fetch(coverageUrl, {
                 headers: {
                     Accept: "application/json",
                     "X-Requested-With": "XMLHttpRequest",

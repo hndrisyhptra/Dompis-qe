@@ -480,6 +480,12 @@ class AdminDashboardTest extends TestCase
                 'reported_date' => now('Asia/Jakarta')->toDateString(),
             ]);
         }
+        DB::connection('mysql_dompis')->table('ticket')->insert([
+            'incident' => 'INC-OLD',
+            'jenis_tiket_2' => 'GAMAS GPON',
+            'workzone' => 'SDA-AREA',
+            'reported_date' => now('Asia/Jakarta')->subDay()->toDateString(),
+        ]);
         $this->makeLop($admin, 'INC-USED', 'SIDOARJO');
         IncidentExclude::create([
             'incident' => 'INC-EXCLUDED',
@@ -487,11 +493,20 @@ class AdminDashboardTest extends TestCase
             'created_by' => $admin->id_user,
         ]);
 
-        $this->actingAs($admin)->getJson(route('dashboard.incident-coverage'))
+        $this->actingAs($admin)->getJson(route('dashboard.incident-coverage', [
+            'period' => 'range',
+            'date_from' => now('Asia/Jakarta')->toDateString(),
+            'date_to' => now('Asia/Jakarta')->toDateString(),
+        ]))
             ->assertOk()
             ->assertJsonPath('available', true)
             ->assertJsonPath('branch.'.$branch->id_branch, 1)
             ->assertJsonPath('service_area.'.$serviceArea->id_service_area, 1);
+
+        $this->getJson(route('dashboard.incident-coverage', ['period' => 'all']))
+            ->assertOk()
+            ->assertJsonPath('branch.'.$branch->id_branch, 2)
+            ->assertJsonPath('service_area.'.$serviceArea->id_service_area, 2);
     }
 
     private function makeLop(

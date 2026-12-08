@@ -31,7 +31,14 @@ class DashboardController extends Controller
 
     public function incidentCoverage(Request $request): JsonResponse
     {
-        return response()->json($this->dashboardService->incidentCoverage($request->user()))
+        $filters = $request->validate([
+            'period' => ['nullable', 'in:all,range,month'],
+            'month' => ['nullable', 'date_format:Y-m'],
+            'date_from' => ['nullable', 'date_format:Y-m-d'],
+            'date_to' => ['nullable', 'date_format:Y-m-d', 'after_or_equal:date_from'],
+        ]);
+
+        return response()->json($this->dashboardService->incidentCoverage($request->user(), $filters))
             ->withHeaders([
                 'Cache-Control' => 'private, no-store, no-cache, max-age=0, must-revalidate',
                 'Vary' => 'Cookie',

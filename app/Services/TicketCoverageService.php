@@ -177,10 +177,14 @@ class TicketCoverageService
      *
      * @return array{branch: array<int, int>, service_area: array<int, int>}|null null bila sumber tiket tidak tersedia
      */
-    public function withoutExcludeCountsByLocation(User $user): ?array
+    public function withoutExcludeCountsByLocation(User $user, array $filters = []): ?array
     {
         try {
-            $context = $this->monitoringContext($user, []);
+            $context = $this->monitoringContext($user, $filters);
+            if (array_key_exists('date_from', $filters) && array_key_exists('date_to', $filters)) {
+                $context['filters']['date_from'] = $filters['date_from'];
+                $context['filters']['date_to'] = $filters['date_to'];
+            }
             $areas = $context['selectedAreas'];
             if ($context['restrictWorkzones'] && $areas->isEmpty()) {
                 return [];

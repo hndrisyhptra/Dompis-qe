@@ -131,15 +131,19 @@ class AdminDashboardService
      *
      * @return array{available: bool, branch: array<int, int>, service_area: array<int, int>, checked_at: string}
      */
-    public function incidentCoverage(User $user): array
+    public function incidentCoverage(User $user, array $filters = []): array
     {
-        $cacheKey = $this->incidentCoverageCacheKey($user);
+        $dateFilters = array_intersect_key(
+            $this->normalizeFilters($user->hasRole(UserRole::SUPER_ADMIN), $filters),
+            array_flip(['period', 'month', 'date_from', 'date_to']),
+        );
+        $cacheKey = $this->incidentCoverageCacheKey($user, $dateFilters);
         $cached = Cache::get($cacheKey);
         if (is_array($cached)) {
             return $cached;
         }
 
-        $counts = $this->ticketCoverage->withoutExcludeCountsByLocation($user);
+        $counts = $this->ticketCoverage->withoutExcludeCountsByLocation($user, $dateFilters);
         $payload = [
             'available' => $counts !== null,
             'branch' => $counts['branch'] ?? [],
@@ -153,7 +157,7 @@ class AdminDashboardService
         return $payload;
     }
 
-    private function incidentCoverageCacheKey(User $user): string
+    private function incidentCoverageCacheKey(User $user, array $filters): string
     {
         $user->loadMissing('serviceAreas');
         $scope = implode('|', [
@@ -166,9 +170,13 @@ class AdminDashboardService
             $user->branch_id ?? '',
             $user->service_area_id ?? '',
             $user->serviceAreas->pluck('id_service_area')->sort()->implode(','),
+            $filters['period'] ?? 'all',
+            $filters['month'] ?? '',
+            $filters['date_from'] ?? '',
+            $filters['date_to'] ?? '',
         ]);
 
-        return 'dashboard:incident-coverage:v2:'.sha1($scope);
+        return 'dashboard:incident-coverage:v3:'.sha1($scope);
     }
 
     public function monitoringSummary(User $user, array $filters): array
