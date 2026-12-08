@@ -335,6 +335,36 @@ class AdminDashboardTest extends TestCase
             ->assertJsonPath('data.0.incident', 'DRILL-CLOSED');
     }
 
+    public function test_dashboard_date_period_filters_summary_and_matrix_details_by_reported_date(): void
+    {
+        $branch = Branch::create(['code' => 'SDA', 'name' => 'SIDOARJO', 'region' => 'REGION JATIM']);
+        $admin = User::factory()->role(UserRole::ADMIN->value)->create(['branch_id' => $branch->id_branch]);
+        $inside = $this->makeLop($admin, 'DATE-IN', 'SIDOARJO');
+        $outside = $this->makeLop($admin, 'DATE-OUT', 'SIDOARJO');
+        $inside->update(['reported_date' => '2026-12-05']);
+        $outside->update(['reported_date' => '2026-11-30']);
+
+        $this->actingAs($admin)
+            ->get(route('dashboard', ['period' => 'range', 'date_from' => '2026-12-01', 'date_to' => '2026-12-08']))
+            ->assertOk()
+            ->assertSee('Filter Dashboard')
+            ->assertSee('Tanggal laporan dari')
+            ->assertSee('Tanggal laporan sampai')
+            ->assertDontSee('Periode laporan</h2>')
+            ->assertViewHas('stats', fn (array $stats) => $stats['total'] === 1)
+            ->assertViewHas('filters', fn (array $filters) => $filters['period'] === 'range'
+                && $filters['date_from'] === '2026-12-01'
+                && $filters['date_to'] === '2026-12-08');
+
+        $this->getJson(route('dashboard.matrix-lops', [
+            'period' => 'range', 'date_from' => '2026-12-01', 'date_to' => '2026-12-08',
+            'branch' => 'SIDOARJO', 'program' => 'recovery',
+        ]))
+            ->assertOk()
+            ->assertJsonPath('total', 1)
+            ->assertJsonPath('data.0.incident', 'DATE-IN');
+    }
+
     public function test_matrix_number_mutes_zero_only_when_requested(): void
     {
         $zero = Blade::render('<x-matrix-number :value="0" title="Zero" mute-zero />');

@@ -17,11 +17,15 @@ class DashboardController extends Controller
             'date' => ['nullable', 'date_format:Y-m-d', 'before_or_equal:'.now('Asia/Jakarta')->toDateString()],
             'tab' => ['nullable', 'in:status,summary'],
             'program' => ['nullable', 'string', 'max:50'],
+            'period' => ['nullable', 'in:all,range,month'],
+            'month' => ['nullable', 'date_format:Y-m'],
+            'date_from' => ['nullable', 'date_format:Y-m-d'],
+            'date_to' => ['nullable', 'date_format:Y-m-d', 'after_or_equal:date_from'],
         ]);
 
         return view('dashboard.index', $this->dashboardService->dashboard(
             $request->user(),
-            $request->only(['region', 'branch', 'program', 'status', 'date', 'tab']),
+            $request->only(['region', 'branch', 'program', 'status', 'date', 'tab', 'period', 'month', 'date_from', 'date_to']),
         ));
     }
 
@@ -42,6 +46,10 @@ class DashboardController extends Controller
             'branch' => ['nullable', 'string', 'max:255'],
             'program' => ['nullable', 'string', 'max:50'],
             'status' => ['nullable', 'string', 'max:50'],
+            'period' => ['nullable', 'in:all,range,month'],
+            'month' => ['nullable', 'date_format:Y-m'],
+            'date_from' => ['nullable', 'date_format:Y-m-d'],
+            'date_to' => ['nullable', 'date_format:Y-m-d', 'after_or_equal:date_from'],
         ]);
 
         return view('dashboard.partials.monitoring', $this->dashboardService->monitoringSummary(
@@ -57,6 +65,10 @@ class DashboardController extends Controller
             'program' => ['nullable', 'string', 'max:50'],
             'status' => ['nullable', 'string', 'max:50'],
             'metric' => ['nullable', 'string', 'max:50'],
+            'period' => ['nullable', 'in:all,range,month'],
+            'month' => ['nullable', 'date_format:Y-m'],
+            'date_from' => ['nullable', 'date_format:Y-m-d'],
+            'date_to' => ['nullable', 'date_format:Y-m-d', 'after_or_equal:date_from'],
             'region_id' => ['nullable', 'integer', 'min:1'],
             'branch_id' => ['nullable', 'integer', 'min:1'],
             'service_area_id' => ['nullable', 'integer', 'min:1'],
@@ -65,7 +77,7 @@ class DashboardController extends Controller
 
         return response()->json($this->dashboardService->matrixLops(
             $request->user(),
-            $request->only(['region', 'branch', 'program', 'status', 'metric', 'region_id', 'branch_id', 'service_area_id', 'service_area_unmapped']),
+            $request->only(['region', 'branch', 'program', 'status', 'metric', 'period', 'month', 'date_from', 'date_to', 'region_id', 'branch_id', 'service_area_id', 'service_area_unmapped']),
         ));
     }
 
@@ -77,6 +89,10 @@ class DashboardController extends Controller
             'region' => ['nullable', 'string', 'max:255'],
             'program' => ['nullable', 'string', 'max:50'],
             'status' => ['nullable', 'string', 'max:50'],
+            'period' => ['nullable', 'in:all,range,month'],
+            'month' => ['nullable', 'date_format:Y-m'],
+            'date_from' => ['nullable', 'date_format:Y-m-d'],
+            'date_to' => ['nullable', 'date_format:Y-m-d', 'after_or_equal:date_from'],
             'movement' => ['nullable', 'in:moving,idle'],
             'q' => ['nullable', 'string', 'max:100'],
             'page' => ['nullable', 'integer', 'min:1'],

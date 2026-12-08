@@ -192,6 +192,7 @@ class AdminDashboardService
     {
         $query = $this->scopedLops($user);
         $normalized = [
+            ...$this->normalizeFilters($user->hasRole(UserRole::SUPER_ADMIN), $filters),
             'region' => trim((string) ($filters['region'] ?? '')),
             'branch' => trim((string) ($filters['branch'] ?? '')),
             'program' => ProgramType::tryFrom((string) ($filters['program'] ?? ''))?->value ?? '',
@@ -250,6 +251,7 @@ class AdminDashboardService
     {
         $query = $this->scopedLops($user);
         $this->applyFilters($query, [
+            ...$this->normalizeFilters($user->hasRole(UserRole::SUPER_ADMIN), $filters),
             'region' => (string) ($filters['region'] ?? ''),
             'branch' => (string) ($filters['branch'] ?? ''),
             'program' => ProgramType::tryFrom((string) ($filters['program'] ?? ''))?->value ?? '',
@@ -377,8 +379,28 @@ class AdminDashboardService
 
     private function normalizeFilters(bool $isSuperAdmin, array $filters): array
     {
+        $period = in_array(($filters['period'] ?? 'all'), ['all', 'range', 'month'], true)
+            ? (string) ($filters['period'] ?? 'all')
+            : 'all';
+        $dateFrom = trim((string) ($filters['date_from'] ?? ''));
+        $dateTo = trim((string) ($filters['date_to'] ?? ''));
+        if ($period === 'month' && preg_match('/^\d{4}-\d{2}$/', (string) ($filters['month'] ?? ''))) {
+            $monthStart = \Illuminate\Support\Carbon::createFromFormat('!Y-m', $filters['month']);
+            $dateFrom = $monthStart->toDateString();
+            $dateTo = $monthStart->endOfMonth()->toDateString();
+        } elseif ($period !== 'range') {
+            $dateFrom = '';
+            $dateTo = '';
+        }
+        $dateFilters = [
+            'period' => $period,
+            'month' => (string) ($filters['month'] ?? now('Asia/Jakarta')->format('Y-m')),
+            'date_from' => $dateFrom,
+            'date_to' => $dateTo,
+        ];
+
         if (! $isSuperAdmin) {
-            return ['region' => '', 'branch' => '', 'program' => ProgramType::tryFrom((string) ($filters['program'] ?? ''))?->value ?? '', 'status' => ''];
+            return [...$dateFilters, 'region' => '', 'branch' => '', 'program' => ProgramType::tryFrom((string) ($filters['program'] ?? ''))?->value ?? '', 'status' => ''];
         }
 
         $region = trim((string) ($filters['region'] ?? ''));
@@ -399,6 +421,7 @@ class AdminDashboardService
         }
 
         return [
+            ...$dateFilters,
             'region' => $region,
             'branch' => $branch,
             'program' => ProgramType::tryFrom((string) ($filters['program'] ?? ''))?->value ?? '',
@@ -408,6 +431,13 @@ class AdminDashboardService
 
     private function applyFilters(Builder $query, array $filters): void
     {
+        if (($filters['date_from'] ?? '') !== '') {
+            $query->whereDate('qe_lops.reported_date', '>=', $filters['date_from']);
+        }
+        if (($filters['date_to'] ?? '') !== '') {
+            $query->whereDate('qe_lops.reported_date', '<=', $filters['date_to']);
+        }
+
         if ($filters['region'] !== '') {
             $query->where(fn (Builder $q) => $q
                 ->whereIn('qe_lops.branch_id', Branch::query()->where('region', $filters['region'])->select('id_branch'))

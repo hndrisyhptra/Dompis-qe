@@ -4,8 +4,8 @@
 
 @section('content')
 @php
-    $hasFilters = collect($filters)->contains(fn ($value) => $value !== '');
-    $matrixScopeFilters = array_filter($filters, fn ($value) => $value !== '');
+    $hasFilters = collect($filters)->contains(fn ($value, $key) => $key === 'period' ? $value !== 'all' : $value !== '');
+    $matrixScopeFilters = array_filter($filters, fn ($value, $key) => $key === 'period' ? $value !== 'all' : $value !== '', ARRAY_FILTER_USE_BOTH);
 @endphp
 
 <div class="mx-auto max-w-7xl space-y-6" x-data="dashboardMatrixModal(@js(route('dashboard.matrix-lops', [], false)), @js($dashboardTab), @js(route('dashboard.monitoring-summary', [], false)), @js($filters), @js($dashboardDate), @js($incidentCoverageEndpoint))">
@@ -50,22 +50,27 @@
         </section>
     @endif
 
-    @if ($isSuperAdmin)
         <section class="rounded-md border border-ink-100 bg-white p-4 shadow-sm dark:border-ink-800 dark:bg-ink-900 sm:p-5">
             <div class="mb-4 flex items-center justify-between gap-3">
                 <div>
                     <h2 class="text-sm font-extrabold text-ink-900 dark:text-white">Filter Dashboard</h2>
-                    <p class="mt-1 text-xs text-ink-500 dark:text-ink-400">Seluruh widget, matrix, dan monitoring mengikuti filter berikut.</p>
+                    <p class="mt-1 text-xs text-ink-500 dark:text-ink-400">Widget, matrix, dan monitoring mengikuti filter wilayah serta tanggal laporan.</p>
                 </div>
                 @if ($hasFilters)
                     <span class="rounded-full bg-brand-50 px-2.5 py-1 text-[10px] font-bold uppercase tracking-wide text-brand-700 dark:bg-brand-950/40 dark:text-brand-300">Filter aktif</span>
                 @endif
             </div>
 
-            <form method="GET" action="{{ route('dashboard') }}" class="grid gap-3 md:grid-cols-2 xl:grid-cols-[1fr_1fr_1fr_auto]">
+            <form method="GET" action="{{ route('dashboard') }}" x-data="{ period: @js($filters['period']) }" class="space-y-4">
                 <input type="hidden" name="tab" :value="dashboardTab">
                 <input type="hidden" name="date" value="{{ $dashboardDate }}">
                 <input type="hidden" name="program" value="{{ $filters['program'] }}">
+                <div class="grid items-end gap-3 sm:grid-cols-2 xl:grid-cols-4">
+                @if (! $isSuperAdmin)
+                    @foreach (['region', 'branch', 'status'] as $filterKey)
+                        <input type="hidden" name="{{ $filterKey }}" value="{{ $filters[$filterKey] }}">
+                    @endforeach
+                @else
                 <label class="space-y-1.5">
                     <span class="text-[10px] font-bold uppercase tracking-wider text-ink-400">Region</span>
                     <select name="region" onchange="this.form.submit()" class="min-h-11 w-full rounded-md border border-ink-200 bg-ink-50 px-3 text-sm font-semibold outline-none transition focus:border-brand-500 focus:ring-2 focus:ring-brand-500/20 dark:border-ink-700 dark:bg-ink-800">
@@ -95,18 +100,52 @@
                         @endforeach
                     </select>
                 </label>
+                @endif
 
-                <div class="flex items-end gap-2 md:col-span-2 xl:col-span-1">
-                    <button class="min-h-11 flex-1 rounded-md bg-ink-900 px-4 text-sm font-bold text-white transition hover:bg-ink-700 dark:bg-brand-600 dark:hover:bg-brand-700">Terapkan</button>
+                <label class="space-y-1.5">
+                    <span class="text-[10px] font-bold uppercase tracking-wider text-ink-400">Periode laporan</span>
+                    <select name="period" x-model="period" class="min-h-11 w-full rounded-md border border-ink-200 bg-ink-50 px-3 text-sm font-semibold outline-none focus:border-brand-500 focus:ring-2 focus:ring-brand-500/20 dark:border-ink-700 dark:bg-ink-800">
+                        <option value="all">Semua tanggal</option>
+                        <option value="range">Rentang tanggal</option>
+                        <option value="month">Bulanan</option>
+                    </select>
+                </label>
+                </div>
+
+                <div class="flex flex-col gap-4 border-t border-ink-100 pt-4 dark:border-ink-800 sm:flex-row sm:items-end sm:justify-between">
+                    <div class="min-h-11 flex-1">
+                <div x-cloak x-show="period === 'month'" x-transition.opacity>
+                    <label class="block max-w-sm space-y-1.5">
+                        <span class="text-[10px] font-bold uppercase tracking-wider text-ink-400">Bulan laporan</span>
+                        <input type="month" name="month" value="{{ $filters['month'] }}" x-bind:disabled="period !== 'month'" class="min-h-11 w-full rounded-md border border-ink-200 bg-ink-50 px-3 text-sm font-semibold outline-none focus:border-brand-500 focus:ring-2 focus:ring-brand-500/20 dark:border-ink-700 dark:bg-ink-800">
+                    </label>
+                </div>
+                <div x-cloak x-show="period === 'range'" x-transition.opacity>
+                    <div class="grid max-w-2xl gap-3 sm:grid-cols-2">
+                        <label class="space-y-1.5">
+                            <span class="text-[10px] font-bold uppercase tracking-wider text-ink-400">Tanggal laporan dari</span>
+                            <input type="date" name="date_from" value="{{ $filters['date_from'] }}" x-bind:disabled="period !== 'range'" class="min-h-11 w-full rounded-md border border-ink-200 bg-ink-50 px-3 text-sm font-semibold outline-none focus:border-brand-500 focus:ring-2 focus:ring-brand-500/20 dark:border-ink-700 dark:bg-ink-800">
+                        </label>
+                        <label class="space-y-1.5">
+                            <span class="text-[10px] font-bold uppercase tracking-wider text-ink-400">Tanggal laporan sampai</span>
+                            <input type="date" name="date_to" value="{{ $filters['date_to'] }}" x-bind:disabled="period !== 'range'" class="min-h-11 w-full rounded-md border border-ink-200 bg-ink-50 px-3 text-sm font-semibold outline-none focus:border-brand-500 focus:ring-2 focus:ring-brand-500/20 dark:border-ink-700 dark:bg-ink-800">
+                        </label>
+                    </div>
+                </div>
+                <p x-cloak x-show="period === 'all'" x-transition.opacity class="pb-2 text-xs text-ink-500 dark:text-ink-400">Menampilkan seluruh LOP, tanpa batas tanggal laporan.</p>
+                    </div>
+
+                <div class="flex shrink-0 items-center justify-end gap-2">
+                    <button class="min-h-10 rounded-md bg-ink-900 px-5 text-sm font-bold text-white transition hover:bg-ink-700 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-500 dark:bg-brand-600 dark:hover:bg-brand-700">Terapkan</button>
                     @if ($hasFilters)
-                        <a href="{{ route('dashboard') }}" title="Reset filter" class="grid h-11 w-11 shrink-0 place-items-center rounded-md border border-ink-200 text-ink-500 transition hover:border-brand-200 hover:text-brand-600 dark:border-ink-700 dark:hover:border-brand-800">
+                        <a href="{{ route('dashboard') }}" title="Reset filter" aria-label="Reset filter dashboard" class="grid h-11 w-11 shrink-0 place-items-center rounded-md border border-ink-200 text-ink-500 transition hover:border-brand-200 hover:text-brand-600 dark:border-ink-700 dark:hover:border-brand-800">
                             <svg class="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M16.02 9.35h5.25V4.1M20.1 8.1A9 9 0 1 0 21 12"/></svg>
                         </a>
                     @endif
                 </div>
             </form>
         </section>
-    @else
+    @if (! $isSuperAdmin)
         <section class="flex flex-col gap-3 rounded-md border border-blue-100 bg-blue-50 p-4 dark:border-blue-900/50 dark:bg-blue-950/20 sm:flex-row sm:items-center sm:justify-between">
             <div class="flex items-center gap-3">
                 <span class="grid h-10 w-10 shrink-0 place-items-center rounded-md bg-blue-100 text-blue-700 dark:bg-blue-900/50 dark:text-blue-300">
@@ -180,6 +219,9 @@
                 <form method="GET" action="{{ route('dashboard') }}" x-data="{ changing: false }" @submit="changing = true" :aria-busy="changing" class="flex w-full flex-col gap-2 sm:w-auto sm:min-w-64">
                     <input type="hidden" name="tab" value="program">
                     <input type="hidden" name="date" value="{{ $dashboardDate }}">
+                    @foreach (['period', 'month', 'date_from', 'date_to'] as $periodKey)
+                        <input type="hidden" name="{{ $periodKey }}" value="{{ $filters[$periodKey] }}">
+                    @endforeach
                     @foreach (['region', 'branch', 'status'] as $field)<input type="hidden" name="{{ $field }}" value="{{ $filters[$field] }}">@endforeach
                     <label for="dashboard-program-filter" class="text-[10px] font-bold uppercase tracking-wider text-ink-500 dark:text-ink-400">Pilih Program</label>
                     <div class="flex gap-2">
