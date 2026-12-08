@@ -16,6 +16,7 @@ use App\Models\ServiceArea;
 use App\Services\AissBoqExportService;
 use App\Services\DataLopService;
 use App\Services\EvidenceService;
+use App\Services\LopBoqValueService;
 use App\Services\LopService;
 use App\Services\LopVisibilityService;
 use App\Support\LopReturnDestination;
@@ -33,6 +34,7 @@ class DataLopController extends Controller
         private readonly LopVisibilityService $visibility,
         private readonly DataLopService $data,
         private readonly EvidenceService $evidenceService,
+        private readonly LopBoqValueService $boqValues,
     ) {}
 
     public function index(DataLopFilterRequest $request): View
@@ -54,9 +56,11 @@ class DataLopController extends Controller
 
         $lops = $query->latest()->paginate(20)->withQueryString();
         $this->visibility->prepareForView($request->user(), $lops->getCollection());
+        $boqSummaries = $this->boqValues->summarizeMany($lops->getCollection());
 
         return view('data-lops.index', [
             'lops' => $lops,
+            'boqSummaries' => $boqSummaries,
             'programs' => ProgramType::cases(),
             'statuses' => LopStatus::cases(),
             'branches' => $branchQuery->with('serviceAreas')->get(),

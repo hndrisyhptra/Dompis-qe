@@ -72,33 +72,35 @@
             <p class="text-ink-500 dark:text-ink-400">Menampilkan {{ $lops->firstItem() ?? 0 }}–{{ $lops->lastItem() ?? 0 }} dari {{ number_format($lops->total(), 0, ',', '.') }}</p>
         </div>
         <div class="overflow-x-auto">
-            <table class="data-lop-table min-w-290 w-full table-fixed divide-y divide-ink-100 text-sm dark:divide-ink-800">
-                <colgroup><col style="width: 17rem"><col style="width: 10rem"><col style="width: 11rem"><col style="width: 10rem"><col style="width: 9rem"><col style="width: 8rem"><col style="width: 10rem"></colgroup>
-                <thead class="bg-ink-50 text-center text-xs font-semibold text-ink-600 dark:bg-ink-800 dark:text-ink-300"><tr><th scope="col" class="px-4 py-3 text-center">LOP</th><th scope="col" class="px-4 py-3 text-center">Lokasi</th><th scope="col" class="px-4 py-3 text-center">Program</th><th scope="col" class="px-4 py-3 text-center">Status Dompis</th><th scope="col" class="px-4 py-3 text-center">Status AISS</th><th scope="col" class="px-4 py-3 text-center">BOQ</th><th scope="col" class="px-4 py-3 text-center">Aksi</th></tr></thead>
+            <table class="data-lop-table min-w-240 w-full table-fixed divide-y divide-ink-100 text-sm dark:divide-ink-800">
+                <colgroup><col style="width: 12.5rem"><col style="width: 7.5rem"><col style="width: 7rem"><col style="width: 8rem"><col style="width: 7rem"><col style="width: 10rem"><col style="width: 8rem"></colgroup>
+                <thead class="bg-ink-50 text-center text-xs font-semibold text-ink-600 dark:bg-ink-800 dark:text-ink-300"><tr><th scope="col" class="px-2 py-3 text-center">LOP</th><th scope="col" class="px-2 py-3 text-center">Lokasi</th><th scope="col" class="px-2 py-3 text-center">Program</th><th scope="col" class="px-2 py-3 text-center">Status Dompis</th><th scope="col" class="px-2 py-3 text-center">Status AISS</th><th scope="col" class="px-2 py-3 text-center">BOQ / Nilai</th><th scope="col" class="px-2 py-3 text-center">Aksi</th></tr></thead>
                 <tbody class="divide-y divide-ink-100 dark:divide-ink-800">
                     @forelse($lops as $lop)
                         @php
                             $baDocument = \App\Support\BaBongkarRules::document($lop);
                             $inseraCount = $lop->evidences->filter(fn ($evidence) => $evidence->category === \App\Enums\EvidenceCategory::INSERA)->count();
+                            $boqSummary = $boqSummaries->get($lop->getKey());
+                            $hasBoqValueSource = $lop->boq !== null || ($lop->materialReservation?->items_count ?? 0) > 0;
                         @endphp
                         <tr x-data="{ detail: false, remove: false, actionsOpen: false, actionsPosition: { top: 8, left: 8 }, toggleActions(button) { if (this.actionsOpen) { this.actionsOpen = false; return; } this.actionsOpen = true; this.$nextTick(() => { const anchor = button.getBoundingClientRect(); const menu = document.getElementById('lop-actions-{{ $lop->id_qe_lops }}'); if (!menu) return; const size = menu.getBoundingClientRect(); const gap = 6; const below = anchor.bottom + size.height + gap <= window.innerHeight - 8; this.actionsPosition = { top: below ? anchor.bottom + gap : Math.max(8, anchor.top - size.height - gap), left: Math.max(8, Math.min(anchor.right - size.width, window.innerWidth - size.width - 8)) }; }); } }" @click.window="if (actionsOpen && !$event.target.closest('#lop-action-toggle-{{ $lop->id_qe_lops }}, #lop-actions-{{ $lop->id_qe_lops }}')) actionsOpen = false" @keydown.escape.window="actionsOpen = false" @scroll.window="actionsOpen = false" @resize.window="actionsOpen = false" class="align-middle transition hover:bg-brand-50/40 dark:hover:bg-ink-800/40">
-                            <td class="px-4 py-3.5"><p class="font-semibold text-red-800 dark:text-red-300">{{ $lop->incident }}</p><p class="mt-1 truncate text-xs font-medium text-ink-700 dark:text-ink-200" title="{{ $lop->nama_lop }}">{{ $lop->nama_lop }}</p><p class="mt-1 text-[11px] tabular-nums text-ink-400">Reported Date {{ $lop->reported_date ?: 'kosong' }}</p></td>
-                            <td class="px-4 py-3.5"><p class="font-medium text-ink-800 dark:text-ink-100">{{ $lop->branch ?: 'Belum terpetakan' }}</p><p class="mt-1 text-xs text-ink-500 dark:text-ink-400">STO {{ $lop->sto ?: '—' }}</p></td>
-                            <td class="px-4 py-3.5 text-sm text-ink-700 dark:text-ink-200">{{ $lop->program_type->label() }}</td>
-                            <td class="px-4 py-3.5 text-center"><x-lop-status-badge :status="$lop->status_lop" /></td>
-                            <td class="px-4 py-3.5 text-center"><x-aiss-status :status="$lop->status_aiss" /></td>
-                            <td class="px-4 py-3.5">
-                                @if($lop->boq)
-                                    <span class="text-sm font-semibold text-ink-800 dark:text-ink-100">{{ $lop->boq->item_count }} item</span>
-                                    <span class="mt-0.5 block text-xs text-ink-500 dark:text-ink-400">BOQ Plan</span>
-                                @elseif(($lop->materialReservation?->items_count ?? 0) > 0)
-                                    <span class="text-sm font-semibold text-ink-800 dark:text-ink-100">{{ $lop->materialReservation->items_count }} item</span>
-                                    <span class="mt-0.5 block text-xs text-ink-500 dark:text-ink-400">Reservasi Teknisi</span>
+                            <td class="px-2 py-3.5"><p class="truncate font-semibold text-red-800 dark:text-red-300" title="{{ $lop->incident }}">{{ $lop->incident }}</p><p class="mt-1 truncate text-xs font-medium text-ink-700 dark:text-ink-200" title="{{ $lop->nama_lop }}">{{ $lop->nama_lop }}</p><p class="mt-1 text-[11px] tabular-nums text-ink-400">Reported Date {{ $lop->reported_date ?: 'kosong' }}</p></td>
+                            <td class="px-2 py-3.5"><p class="truncate font-medium text-ink-800 dark:text-ink-100" title="{{ $lop->branch ?: 'Belum terpetakan' }}">{{ $lop->branch ?: 'Belum terpetakan' }}</p><p class="mt-1 truncate text-xs text-ink-500 dark:text-ink-400" title="STO {{ $lop->sto ?: '—' }}">STO {{ $lop->sto ?: '—' }}</p></td>
+                            <td class="px-2 py-3.5 text-sm text-ink-700 dark:text-ink-200">{{ $lop->program_type->label() }}</td>
+                            <td class="px-2 py-3.5 text-center"><x-lop-status-badge :status="$lop->status_lop" compact /></td>
+                            <td class="px-2 py-3.5 text-center"><x-aiss-status :status="$lop->status_aiss" /></td>
+                            <td class="px-2 py-3.5">
+                                @if($hasBoqValueSource && $boqSummary)
+                                    <p class="whitespace-nowrap text-sm font-semibold tabular-nums text-ink-800 dark:text-ink-100">Rp {{ number_format((float) $boqSummary['grand_total'], 0, ',', '.') }}</p>
+                                    <p class="mt-0.5 text-xs text-ink-500 dark:text-ink-400">{{ number_format((int) ($lop->boq?->item_count ?? $lop->materialReservation?->items_count ?? 0), 0, ',', '.') }} item · {{ $lop->boq ? 'BOQ Plan' : 'Reservasi Teknisi' }}</p>
+                                    @if($boqSummary['missing_price_count'] > 0)
+                                        <p class="mt-0.5 text-xs text-amber-700 dark:text-amber-300">{{ number_format($boqSummary['missing_price_count'], 0, ',', '.') }} harga belum tersedia</p>
+                                    @endif
                                 @else
-                                    <span class="text-xs text-ink-400">Belum ada</span>
+                                    <span class="text-xs text-ink-400">Belum ada BOQ</span>
                                 @endif
                             </td>
-                            <td class="px-4 py-3.5 text-center">
+                            <td class="px-2 py-3.5 text-center">
                                 <div class="flex flex-col items-center gap-2">
                                     <div class="flex items-center gap-2">
                                         <x-table-action label="Lihat detail LOP {{ $lop->incident }}" @click="detail = true"><svg aria-hidden="true" class="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path stroke-linecap="round" stroke-linejoin="round" d="M2.25 12s3.75-6.75 9.75-6.75S21.75 12 21.75 12 18.75 18 12 18.75 2.25 12 2.25 12Z"/><circle cx="12" cy="12" r="2.25"/></svg></x-table-action>
