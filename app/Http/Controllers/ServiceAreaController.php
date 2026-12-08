@@ -98,7 +98,7 @@ class ServiceAreaController extends Controller
     {
         $this->authorize('manage-master-data');
 
-        if (QeLop::query()->where('sto', $service_area->workzone)->exists()) {
+        if (QeLop::withoutGlobalScope(QeLop::REPORTED_DATE_SCOPE)->where('sto', $service_area->workzone)->exists()) {
             return redirect()->route('service-areas.index')
                 ->with('status', 'Service Area tidak bisa dihapus: masih dipakai oleh LOP (sto).');
         }

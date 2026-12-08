@@ -100,7 +100,7 @@ class TicketCoverageService
 
         // Occupancy includes archives and other scopes; only visible LOP details are loaded below.
         $occupancy = [];
-        foreach (QeLop::withTrashed()->select(['id_qe_lops', 'incident'])->toBase()->cursor() as $lop) {
+        foreach (QeLop::withoutGlobalScope(QeLop::REPORTED_DATE_SCOPE)->withTrashed()->select(['id_qe_lops', 'incident'])->toBase()->cursor() as $lop) {
             $occupancy[$this->normalize($lop->incident)] = [
                 'id' => (int) $lop->id_qe_lops,
                 'usage' => 'with_lop',
@@ -173,7 +173,7 @@ class TicketCoverageService
 
     /**
      * Hitung tiket yang belum punya LOP dan belum di-exclude per branch dan
-     * service area, mengikuti periode default Monitoring Incident.
+     * service area. Dashboard dapat meneruskan rentang reported_date yang dipilih.
      *
      * @return array{branch: array<int, int>, service_area: array<int, int>}|null null bila sumber tiket tidak tersedia
      */
@@ -190,7 +190,7 @@ class TicketCoverageService
                 return [];
             }
 
-            $occupancy = QeLop::withTrashed()->whereNotNull('incident')->pluck('incident')
+            $occupancy = QeLop::withoutGlobalScope(QeLop::REPORTED_DATE_SCOPE)->withTrashed()->whereNotNull('incident')->pluck('incident')
                 ->map(fn ($incident) => $this->normalize($incident))->flip();
             $excluded = IncidentExclude::query()->pluck('incident')
                 ->map(fn ($incident) => $this->normalize($incident))->flip();
@@ -497,7 +497,7 @@ class TicketCoverageService
             ->whereIn(DB::raw('UPPER(TRIM(incident))'), $normalized->all())
             ->get(['incident', 'workzone', 'jenis_tiket_2', 'reported_date'])
             ->groupBy(fn ($ticket) => $this->normalize($ticket->incident));
-        $knownLops = QeLop::withTrashed()->pluck('incident')->map(fn ($incident) => $this->normalize($incident))->flip();
+        $knownLops = QeLop::withoutGlobalScope(QeLop::REPORTED_DATE_SCOPE)->withTrashed()->pluck('incident')->map(fn ($incident) => $this->normalize($incident))->flip();
         $existing = IncidentExclude::query()->whereIn('incident', $normalized)->pluck('incident')->flip();
         $allowedWorkzones = $user->hasRole(UserRole::ADMIN)
             ? ServiceArea::query()->whereIn('id_service_area', $this->visibility->accessibleServiceAreaIds($user))

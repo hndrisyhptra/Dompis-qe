@@ -65,7 +65,7 @@ class TicketExcludeMonitoringService
         $excluded = DB::table('incident_excludes')->get(['incident', 'keterangan_exclude'])
             ->mapWithKeys(fn ($row) => [$this->coverage->normalize($row->incident) => $row->keterangan_exclude])->all();
         $lopOccupancy = [];
-        foreach (QeLop::withTrashed()->whereNotNull('incident')->select(['id_qe_lops', 'incident'])->toBase()->cursor() as $lop) {
+        foreach (QeLop::withoutGlobalScope(QeLop::REPORTED_DATE_SCOPE)->withTrashed()->whereNotNull('incident')->select(['id_qe_lops', 'incident'])->toBase()->cursor() as $lop) {
             $incident = $this->coverage->normalize($lop->incident);
             if ($incident !== '') {
                 $lopOccupancy[$incident] = ['id' => (int) $lop->id_qe_lops, 'usage' => 'with_lop'];
@@ -602,15 +602,8 @@ class TicketExcludeMonitoringService
     ): array {
         $query = QeLop::withTrashed()
             ->where('incident', 'like', 'INP%')
-            ->where(function ($period) use ($filters) {
-                $period->where(function ($reported) use ($filters) {
-                    $reported->whereNotNull('reported_date')
-                        ->whereBetween('reported_date', [$filters['date_from'], $filters['date_to']]);
-                })->orWhere(function ($created) use ($filters) {
-                    $created->whereNull('reported_date')
-                        ->whereRaw('DATE(created_at) BETWEEN ? AND ?', [$filters['date_from'], $filters['date_to']]);
-                });
-            });
+            ->whereNotNull('reported_date')
+            ->whereBetween('reported_date', [$filters['date_from'], $filters['date_to']]);
         $areaById = $areas->keyBy('id_service_area');
         $areaByWorkzone = $areas->keyBy(fn (ServiceArea $area) => $this->coverage->normalize($area->workzone));
         $selectedAreaIds = $selectedAreas->modelKeys();

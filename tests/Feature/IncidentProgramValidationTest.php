@@ -62,7 +62,11 @@ class IncidentProgramValidationTest extends TestCase
     {
         foreach (['recovery' => 'INC-GAMAS', 'preventive' => 'INC-GAMAS-PREV', 'relok_tiang' => 'INC-NON'] as $program => $incident) {
             if ($program === 'preventive') {
-                DB::connection('mysql_dompis')->table('ticket')->insert(['incident' => $incident, 'jenis_tiket_2' => 'GAMAS ODP']);
+                DB::connection('mysql_dompis')->table('ticket')->insert([
+                    'incident' => $incident,
+                    'jenis_tiket_2' => 'GAMAS ODP',
+                    'reported_date' => now('Asia/Jakarta')->toDateString(),
+                ]);
             }
             $this->actingAs($this->admin)->post(route('lop.store'), $this->payload($incident, $program))->assertRedirect()->assertSessionHasNoErrors();
             $this->assertDatabaseHas('qe_lops', ['incident' => $incident, 'program_type' => $program]);

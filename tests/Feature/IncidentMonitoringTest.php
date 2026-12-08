@@ -59,7 +59,11 @@ class IncidentMonitoringTest extends TestCase
 
     private function ticket(string $incident, ?string $type): void
     {
-        DB::connection('mysql_dompis')->table('ticket')->insert(['incident' => $incident, 'jenis_tiket_2' => $type]);
+        DB::connection('mysql_dompis')->table('ticket')->insert([
+            'incident' => $incident,
+            'jenis_tiket_2' => $type,
+            'reported_date' => now('Asia/Jakarta')->toDateString(),
+        ]);
     }
 
     public function test_access_requires_admin_role_in_both_middleware_and_backend_gate(): void
@@ -275,7 +279,7 @@ class IncidentMonitoringTest extends TestCase
             $rows[] = [...$template, 'incident' => 'INC-BATCH-'.$i, 'nama_lop' => 'Batch '.$i];
         }
         for ($i = 1; $i <= 505; $i++) {
-            $tickets[] = ['incident' => 'INC-BATCH-'.$i, 'jenis_tiket_2' => $i <= 500 ? 'GAMAS' : 'REG'];
+            $tickets[] = ['incident' => 'INC-BATCH-'.$i, 'jenis_tiket_2' => $i <= 500 ? 'GAMAS' : 'REG', 'reported_date' => now('Asia/Jakarta')->toDateString()];
         }
         QeLop::insert($rows);
         DB::connection('mysql_dompis')->table('ticket')->insert($tickets);

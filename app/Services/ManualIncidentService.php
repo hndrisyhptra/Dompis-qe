@@ -42,7 +42,7 @@ class ManualIncidentService
     {
         $prefixLength = strlen($prefix);
 
-        return QeLop::query()
+        return QeLop::withoutGlobalScope(QeLop::REPORTED_DATE_SCOPE)
             ->where('incident', 'like', $prefix.'%')
             ->pluck('incident')
             ->map(fn (string $incident) => (int) substr($incident, $prefixLength))

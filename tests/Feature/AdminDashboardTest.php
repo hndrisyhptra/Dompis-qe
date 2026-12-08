@@ -365,6 +365,28 @@ class AdminDashboardTest extends TestCase
             ->assertJsonPath('data.0.incident', 'DATE-IN');
     }
 
+    public function test_application_hides_lops_before_reported_date_floor_and_without_reported_date(): void
+    {
+        config()->set('incident-monitoring.reported_from', '2026-09-01');
+        $branch = Branch::create(['code' => 'SDA', 'name' => 'SIDOARJO', 'region' => 'REGION JATIM']);
+        $admin = User::factory()->role(UserRole::ADMIN->value)->create(['branch_id' => $branch->id_branch]);
+        $recent = $this->makeLop($admin, 'FLOOR-RECENT', 'SIDOARJO');
+        $old = $this->makeLop($admin, 'FLOOR-OLD', 'SIDOARJO');
+        $unknown = $this->makeLop($admin, 'FLOOR-UNKNOWN', 'SIDOARJO');
+        DB::table('qe_lops')->where('id_qe_lops', $recent->getKey())->update(['reported_date' => '2026-09-01']);
+        DB::table('qe_lops')->where('id_qe_lops', $old->getKey())->update(['reported_date' => '2026-08-31']);
+        DB::table('qe_lops')->where('id_qe_lops', $unknown->getKey())->update(['reported_date' => null]);
+
+        $this->actingAs($admin)
+            ->get(route('dashboard'))
+            ->assertOk()
+            ->assertViewHas('stats', fn (array $stats) => $stats['total'] === 1);
+
+        $this->get(route('lop.detail', $old))->assertNotFound();
+        $this->get(route('lop.detail', $unknown))->assertNotFound();
+        $this->assertSame(3, QeLop::withoutGlobalScope(QeLop::REPORTED_DATE_SCOPE)->count());
+    }
+
     public function test_matrix_number_mutes_zero_only_when_requested(): void
     {
         $zero = Blade::render('<x-matrix-number :value="0" title="Zero" mute-zero />');

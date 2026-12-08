@@ -7,6 +7,8 @@ use App\Enums\LopSegment;
 use App\Enums\LopStatus;
 use App\Enums\ProgramType;
 use App\Enums\ProjectStatus;
+use App\Support\TicketReportedDate;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
@@ -17,6 +19,9 @@ use Illuminate\Database\Eloquent\SoftDeletes;
 class QeLop extends Model
 {
     use HasFactory, SoftDeletes;
+
+    /** Global application visibility cutoff; internal integrity lookups may explicitly remove it. */
+    public const REPORTED_DATE_SCOPE = 'reported_date_floor';
 
     protected $table = 'qe_lops';
 
@@ -58,6 +63,14 @@ class QeLop extends Model
 
     protected static function booted(): void
     {
+        static::addGlobalScope(self::REPORTED_DATE_SCOPE, function (Builder $query): void {
+            $query->where(
+                $query->getModel()->qualifyColumn('reported_date'),
+                '>=',
+                TicketReportedDate::floor(),
+            );
+        });
+
         static::saving(function (self $lop) {
             $program = $lop->program_type instanceof ProgramType
                 ? $lop->program_type

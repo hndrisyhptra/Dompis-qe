@@ -7,6 +7,7 @@ use App\Models\Branch;
 use App\Models\QeLop;
 use App\Models\TicketSegmentMap;
 use App\Models\User;
+use App\Services\TicketLookupService;
 use Illuminate\Database\Schema\Blueprint;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\DB;
@@ -43,6 +44,7 @@ class TicketLookupTest extends TestCase
             $t->string('workzone')->nullable();
             $t->string('jenis_tiket_2')->nullable();
             $t->text('summary')->nullable();
+            $t->string('reported_date')->nullable();
         });
         $schema->create('service_area', function (Blueprint $t) {
             $t->increments('id_sa');
@@ -70,7 +72,7 @@ class TicketLookupTest extends TestCase
         parent::tearDown();
     }
 
-    private function seedExternalTicket(string $incident, ?string $workzone, ?string $jenisTiket2, ?string $summary = null): void
+    private function seedExternalTicket(string $incident, ?string $workzone, ?string $jenisTiket2, ?string $summary = null, ?string $reportedDate = null): void
     {
         $ext = DB::connection('mysql_dompis');
         $ext->table('ticket')->insert([
@@ -78,6 +80,7 @@ class TicketLookupTest extends TestCase
             'workzone' => $workzone,
             'jenis_tiket_2' => $jenisTiket2,
             'summary' => $summary,
+            'reported_date' => $reportedDate ?? now('Asia/Jakarta')->toDateString(),
         ]);
     }
 
@@ -113,6 +116,15 @@ class TicketLookupTest extends TestCase
                 'warnings' => [],
             ])
             ->assertJsonPath('summary', "Incident: INC999\nWorkzone: KBS\nJenis Tiket: GAMAS DISTRIBUSI");
+    }
+
+    public function test_lookup_does_not_return_tickets_before_the_application_date_floor(): void
+    {
+        $this->seedExternalTicket('INC-OLD', 'SDA', 'GAMAS', reportedDate: '2026-08-31');
+
+        $result = app(TicketLookupService::class)->lookup('INC-OLD');
+
+        $this->assertFalse($result['found']);
     }
 
     public function test_lookup_flags_incident_already_used_by_a_lop(): void

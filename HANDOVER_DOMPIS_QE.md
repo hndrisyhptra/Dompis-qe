@@ -1,13 +1,13 @@
 # Paket Handover Dompis QE
 
-Terakhir diaudit: **2 Desember 2026**
+Terakhir diaudit: **8 Desember 2026**
 Repository: `hndrisyhptra/dompis-qe`
 Branch aktif: `collab/import-LOP-import-BOQ`
 HEAD dasar: `fc076c4bb67d3dae25a2fa5e94dd637aba96ca67` (`fix: lazy-load widget ticket coverage + cache for dashboard and timeout koneksi mysql_dompis`), ditambah optimasi worktree 2 Desember yang belum di-commit (7.87–7.88).
 
 Dokumen ini adalah titik awal untuk melanjutkan Dompis QE dari akun Codex lain. Kondisi Git, database, dan server tetap harus diperiksa ulang pada awal setiap sesi karena dapat berubah setelah tanggal audit.
 
-**Cara membaca kondisi terkini:** bagian 2, 4, 6, 7.87–7.88, 8, dan 9 diselaraskan dengan worktree terbaru. Bagian 7.1–7.86 dan 13–15 adalah catatan historis; istilah “belum di-commit”, hasil test, serta status migration lokal di sana berlaku pada tanggal catatan. Audit 1 Desember hanya mengubah dokumentasi. Task 2 Desember mengoptimalkan source aplikasi dan menambah regression test, tanpa migration/backfill atau perubahan data operasional.
+**Cara membaca kondisi terkini:** bagian 2, 4, 6, 7.87–7.89, 8, dan 9 diselaraskan dengan worktree terbaru. Bagian 7.1–7.86 dan 13–15 adalah catatan historis; istilah “belum di-commit”, hasil test, serta status migration lokal di sana berlaku pada tanggal catatan. Audit 1 Desember hanya mengubah dokumentasi. Task 2 Desember mengoptimalkan source aplikasi dan menambah regression test, tanpa migration/backfill atau perubahan data operasional.
 
 **Status audit:** aplikasi belum dapat dinyatakan seluruhnya lolos verifikasi. Optimasi lintas menu dijelaskan pada 7.87–7.88. Cache widget lintas scope, fallback Revenue Paket-12, payload simpan BOQ OPEX legacy dan konfigurasi queue BOQ telah diperbaiki di worktree dengan regression test. Kegagalan baseline test masih terbuka. Metadata lokal dapat diperiksa read-only: tabel sumber `ticket` MariaDB tidak memiliki indeks. Kondisi produksi, worker dan ledger migration belum disimpulkan dari metadata lokal.
 
@@ -1248,6 +1248,13 @@ User melaporkan Monitoring Incident sering lambat/timeout. Optimasi dipusatkan p
 **Database dan operasi:** akses metadata read-only lokal terverifikasi (2.3). `ticket` lokal tidak punya indeks dan EXPLAIN masih membaca penuh/sort. Command baru `php artisan dompis:audit-performance --source` menampilkan indeks/EXPLAIN tanpa mengambil data tiket atau menulis schema/data/cache; sudah diuji pada lokal dan test isolated. Jalankan pada aaPanel untuk menilai kondisi server. Kandidat indeks awal nonunique `id_ticket` (pagination/order) dan `incident` (lookup langsung) memerlukan review/izin pengelola sumber. Keduanya tidak otomatis mengoptimalkan predicate TRIM/UPPER atau reported_date campuran. Jangan memakai reported_date_dt sebagai pengganti canonical hanya demi indeks. Audit ukuran/engine/duplikasi/rencana query produksi diperlukan sebelum indeks/generated column/backfill dipilih. Tidak ada migration atau DDL disiapkan/dijalankan secara otomatis.
 
 **Verifikasi:** hasil terbaru dicatat di bagian 9. `MenuPerformanceTest`, perluasan `QueryOptimizationTest`, dan frontend regression mencakup pengurangan query, ketepatan pagination, cache invalidation/expiry/scope/failure/concurrency, kedua dialek timeout, command tanpa write, N+1, perhitungan NUSRA, retensi snapshot, katalog bersama dan refresh recovery. Kecepatan riil aaPanel belum diukur; jangan menjanjikan semua timeout hilang hanya berdasarkan SQLite/local EXPLAIN kecil.
+
+### 7.89 Batas visibilitas global berdasarkan tanggal laporan — 8 Desember 2026 (belum di-commit)
+
+- `QeLop` memakai global Eloquent scope `reported_date_floor`: halaman, detail, dashboard, histori, approval, revenue, export, teknisi dan endpoint berbasis model hanya membaca LOP dengan `reported_date >= TicketReportedDate::floor()`. Nilai default floor tetap 1 September 2026 melalui `INCIDENT_TICKET_REPORTED_FROM`; `NULL`/kosong dan tanggal lebih lama tidak terlihat. Data tidak dihapus atau diubah.
+- `TicketLookupService` membatasi pencarian/validasi jenis ticket eksternal ke reported date pada floor atau setelahnya. Manual LOP tanpa `reported_date` ikut tersembunyi sesuai keputusan user. Ini mencakup INP/manual yang tidak punya ticket snapshot; alur tersebut perlu dipertimbangkan bila ingin tetap mengoperasikan LOP manual.
+- Lookup internal untuk occupancy incident, duplikasi import, sequence INP dan proteksi penghapusan master melepas scope hanya untuk integritas. Nama/isi LOP lama tidak ditampilkan pada import. Tabel Monitoring Exclude tidak lagi memakai `created_at` sebagai fallback untuk LOP manual tanpa `reported_date`.
+- Tidak ada migration/backfill atau write database operasional. Regression cutoff, ticket lookup dan filter tanggal ditambahkan. `AdminDashboardTest` lulus 16/16; full suite masih memiliki beberapa kegagalan di export/import/bulk LOP/monitoring, lalu proses berhenti karena ekspor XLSX tetap berjalan pada memory limit 128 MB meskipun command dipanggil dengan `-d memory_limit=512M`. Perlu audit hasil gagal terhadap baseline dan konfigurasi PHPUnit sebelum menyimpulkan regresi. Fixture test memberi LOP tanggal laporan saat ini; test cutoff mengatur tanggal langsung untuk menguji record lama/kosong.
 
 ### 7.88 Optimasi lanjutan lintas aplikasi — 2 Desember 2026
 

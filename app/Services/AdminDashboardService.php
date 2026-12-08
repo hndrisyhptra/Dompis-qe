@@ -11,6 +11,7 @@ use App\Models\QeLop;
 use App\Models\User;
 use App\Support\DashboardMatrixMetrics;
 use Illuminate\Database\Eloquent\Builder;
+use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Cache;
 
 class AdminDashboardService
@@ -393,7 +394,7 @@ class AdminDashboardService
         $dateFrom = trim((string) ($filters['date_from'] ?? ''));
         $dateTo = trim((string) ($filters['date_to'] ?? ''));
         if ($period === 'month' && preg_match('/^\d{4}-\d{2}$/', (string) ($filters['month'] ?? ''))) {
-            $monthStart = \Illuminate\Support\Carbon::createFromFormat('!Y-m', $filters['month']);
+            $monthStart = Carbon::createFromFormat('!Y-m', $filters['month']);
             $dateFrom = $monthStart->toDateString();
             $dateTo = $monthStart->endOfMonth()->toDateString();
         } elseif ($period !== 'range') {

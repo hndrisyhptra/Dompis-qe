@@ -80,7 +80,7 @@ class BranchController extends Controller
     {
         $this->authorize('manage-master-data');
 
-        if ($branch->users()->exists() || QeLop::query()->where('branch', $branch->name)->exists()) {
+        if ($branch->users()->exists() || QeLop::withoutGlobalScope(QeLop::REPORTED_DATE_SCOPE)->where('branch', $branch->name)->exists()) {
             return redirect()->route('branches.index')
                 ->with('status', 'Branch tidak bisa dihapus: masih dipakai oleh user atau LOP.');
         }

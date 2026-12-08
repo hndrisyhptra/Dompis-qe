@@ -5,6 +5,7 @@ namespace App\Services;
 use App\Enums\LopSegment;
 use App\Models\Branch;
 use App\Models\TicketSegmentMap;
+use App\Support\TicketReportedDate;
 use Illuminate\Support\Facades\DB;
 use Throwable;
 
@@ -23,9 +24,13 @@ class TicketLookupService
         $incidents = array_values(array_unique(array_filter(array_map(fn ($incident) => mb_strtoupper(trim((string) $incident)), $incidents))));
         $results = array_fill_keys($incidents, ['found' => false]);
         try {
+            $connection = DB::connection('mysql_dompis');
+            $reportedDate = TicketReportedDate::expression($connection->getDriverName());
             foreach (array_chunk($incidents, 500) as $chunk) {
-                $tickets = DB::connection('mysql_dompis')->table('ticket')
-                    ->whereIn('incident', $chunk)->get(['incident', 'jenis_tiket_2']);
+                $tickets = $connection->table('ticket')
+                    ->whereIn('incident', $chunk)
+                    ->whereRaw("{$reportedDate} >= ?", [TicketReportedDate::floor()])
+                    ->get(['incident', 'jenis_tiket_2']);
                 foreach ($tickets as $ticket) {
                     $results[mb_strtoupper(trim($ticket->incident))] = [
                         'found' => true,
@@ -65,9 +70,11 @@ class TicketLookupService
         }
 
         try {
-            $ticket = DB::connection('mysql_dompis')
-                ->table('ticket')
+            $connection = DB::connection('mysql_dompis');
+            $reportedDate = TicketReportedDate::expression($connection->getDriverName());
+            $ticket = $connection->table('ticket')
                 ->where('incident', $incident)
+                ->whereRaw("{$reportedDate} >= ?", [TicketReportedDate::floor()])
                 ->first();
         } catch (Throwable $e) {
             report($e);

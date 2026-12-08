@@ -12,6 +12,7 @@ use App\Models\QeImportBatch;
 use App\Models\QeLop;
 use App\Models\ServiceArea;
 use App\Models\User;
+use App\Support\TicketReportedDate;
 use Illuminate\Database\QueryException;
 use Illuminate\Database\UniqueConstraintViolationException;
 use Illuminate\Queue\TimeoutExceededException;
@@ -74,14 +75,21 @@ class BulkLopImportService
             ->whereIn('code', collect($rows)->pluck('payload.package_code')->filter()->unique())
             ->get()
             ->keyBy(fn (Package $package): string => mb_strtoupper($package->code));
-        $incidentQuery = QeLop::query()
+        $incidentQuery = QeLop::withoutGlobalScope(QeLop::REPORTED_DATE_SCOPE)
             ->whereIn('incident', collect($rows)->pluck('payload.incident')->filter()->unique());
         $visibleIds = $actor->hasRole(UserRole::ADMIN)
-            ? array_fill_keys($this->visibility->apply(clone $incidentQuery, $actor)->pluck('id_qe_lops')->all(), true)
+            ? array_fill_keys($this->visibility->apply(
+                QeLop::query()->whereIn('incident', collect($rows)->pluck('payload.incident')->filter()->unique()),
+                $actor,
+            )->pluck('id_qe_lops')->all(), true)
             : null;
-        $usedIncidents = $incidentQuery->get(['id_qe_lops', 'incident', 'nama_lop', 'deleted_at'])
+        $usedIncidents = $incidentQuery->get(['id_qe_lops', 'incident', 'nama_lop', 'reported_date', 'deleted_at'])
             ->mapWithKeys(fn (QeLop $lop): array => [mb_strtoupper($lop->incident) => [
-                'name' => $visibleIds === null || isset($visibleIds[$lop->id_qe_lops]) ? $lop->nama_lop : null,
+                'name' => $lop->reported_date !== null
+                    && $lop->reported_date >= TicketReportedDate::floor()
+                    && ($visibleIds === null || isset($visibleIds[$lop->id_qe_lops]))
+                    ? $lop->nama_lop
+                    : null,
                 'deleted' => $lop->trashed(),
             ]])->all();
 
@@ -276,7 +284,7 @@ class BulkLopImportService
             ], $actor, $branch, $serviceArea);
         } catch (UniqueConstraintViolationException $e) {
             // Batch lain dapat membuat INCIDENT setelah prefetch; jangan tampilkan SQL.
-            $existing = QeLop::query()->where('incident', $incident)->first();
+            $existing = QeLop::withoutGlobalScope(QeLop::REPORTED_DATE_SCOPE)->where('incident', $incident)->first();
             if ($existing !== null) {
                 $visible = $this->visibility->apply(QeLop::query()->whereKey($existing->getKey()), $actor)->exists();
                 throw new \InvalidArgumentException($this->duplicateMessage($incident, [
@@ -292,6 +300,7 @@ class BulkLopImportService
     {
         $lop = $existing['name'] !== null ? 'LOP "'.$existing['name'].'"' : 'LOP di luar scope Anda';
         $note = isset($existing['row_number']) ? ' (dibuat pada baris '.$existing['row_number'].' file ini)' : '';
+
         return "INCIDENT {$incident} sudah digunakan pada {$lop}{$note}.";
     }
 

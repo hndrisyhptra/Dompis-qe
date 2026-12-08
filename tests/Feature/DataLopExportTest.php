@@ -255,7 +255,7 @@ class DataLopExportTest extends TestCase
     {
         $rows = [];
         for ($i = 1; $i <= 255; $i++) {
-            $rows[] = ['incident' => 'CHUNK-'.$i, 'nama_lop' => 'Chunk '.$i, 'program_type' => 'recovery', 'status_lop' => 'draft', 'created_by' => $this->super->getKey(), 'created_at' => '2026-10-16 00:00:00'];
+            $rows[] = ['incident' => 'CHUNK-'.$i, 'nama_lop' => 'Chunk '.$i, 'program_type' => 'recovery', 'status_lop' => 'draft', 'reported_date' => '2026-10-16', 'created_by' => $this->super->getKey(), 'created_at' => '2026-10-16 00:00:00'];
         }
         DB::table('qe_lops')->insert($rows);
         DB::enableQueryLog();
