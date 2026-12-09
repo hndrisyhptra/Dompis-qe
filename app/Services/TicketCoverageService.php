@@ -302,7 +302,7 @@ class TicketCoverageService
     public function readSource(Builder $query): Collection
     {
         $sql = $query->toSql();
-        $timeout = max(0, min(60000, (int) config('incident-monitoring.query_timeout_ms', 8000)));
+        $timeout = max(0, min(60000, (int) config('incident-monitoring.query_timeout_ms', 30000)));
         $connection = $query->getConnection();
         if (in_array($connection->getDriverName(), ['mysql', 'mariadb'], true) && $timeout > 0) {
             if ($connection instanceof MySqlConnection && $connection->isMaria()) {
@@ -349,7 +349,7 @@ class TicketCoverageService
             }
             // Do not queue multiple full scans for the same scope/filter.
             // Cache backends without working locks fall back to a fresh read.
-            $lock = Cache::lock($key.':refresh', max(10, (int) ceil((int) config('incident-monitoring.query_timeout_ms', 8000) / 1000) + 10));
+            $lock = Cache::lock($key.':refresh', max(10, (int) ceil((int) config('incident-monitoring.query_timeout_ms', 30000) / 1000) + 10));
             $acquired = $lock->get();
         } catch (Throwable $exception) {
             report($exception);
