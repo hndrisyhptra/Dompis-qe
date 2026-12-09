@@ -5,6 +5,7 @@ namespace App\Services;
 use App\Enums\AdminScopeType;
 use App\Enums\ExcludeReason;
 use App\Enums\UserRole;
+use App\Jobs\BuildTicketExcludeSnapshotChunk;
 use App\Models\Branch;
 use App\Models\QeLop;
 use App\Models\ServiceArea;
@@ -14,7 +15,9 @@ use Illuminate\Database\Query\Builder;
 use Illuminate\Pagination\LengthAwarePaginator;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Collection;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
+use RuntimeException;
 use Throwable;
 
 class TicketExcludeMonitoringService
@@ -147,6 +150,9 @@ class TicketExcludeMonitoringService
         $rawTickets = collect();
         $detailTotal = 0;
         $sourceUnavailable = false;
+        $sourceLoading = false;
+        $sourceRefreshing = false;
+        $sourceProgress = null;
         $checkedAt = null;
         $manualLopRows = [];
         $manualLopTotal = 0;
@@ -160,129 +166,142 @@ class TicketExcludeMonitoringService
                     ->selectRaw('UPPER(TRIM(incident)) AS normalized_incident')
                     ->selectRaw('COUNT(*) AS total')
                     ->groupBy('normalized_workzone', 'normalized_incident', 'jenis_tiket_2');
-                $snapshot = $this->coverage->groupedSnapshot($groupQuery);
-                $groups = $snapshot['rows'];
-                $bucketByIncident = [];
-                foreach ($included as $incident) {
-                    $bucketByIncident[$incident] = 'included';
-                }
-                foreach ($buckets as $bucket => $incidents) {
-                    foreach ($incidents as $incident) {
-                        $bucketByIncident[$incident] = $bucket;
+                $snapshotKey = $this->matrixSnapshotKey($user, $groupQuery, $included, $buckets);
+                $snapshot = Cache::get($snapshotKey);
+                $hasSnapshot = is_array($snapshot) && ($snapshot['rows'] ?? null) instanceof Collection && isset($snapshot['checked_at']);
+                $isStale = ! $hasSnapshot || ($snapshot['fresh_until'] ?? 0) <= now()->timestamp;
+                if ($isStale) {
+                    $sourceProgress = $this->queueMatrixSnapshot($user, $context['filters'], $snapshotKey);
+                    if ($hasSnapshot) {
+                        $sourceRefreshing = true;
+                    } else {
+                        $sourceLoading = ($sourceProgress['status'] ?? '') !== 'failed';
+                        $sourceUnavailable = ! $sourceLoading;
                     }
                 }
-                foreach ($groups as $group) {
-                    $group->exclude_bucket = $bucketByIncident[$group->normalized_incident] ?? 'not_excluded';
-                    $key = $rowByWorkzone[$group->normalized_workzone ?? ''] ?? 'unmapped';
-                    $matrixRows[$key] ??= [...$this->emptyRow(
-                        $key,
-                        $groupBySto ? 'STO belum terdata' : ($groupByBranch ? 'Branch belum terpetakan' : 'Wilayah belum terpetakan'),
-                        $reasons,
-                        $groupBySto ? self::UNMAPPED_GROUP : ($groupByBranch ? 'Belum terpetakan' : null),
-                    ), 'region_key' => $groupByBranch ? 'region:unmapped' : null];
-                    $kind = $this->coverage->ticketKind($group->jenis_tiket_2);
-                    $bucket = $group->exclude_bucket;
-                    $state = in_array($bucket, ['included', 'not_excluded'], true) ? $bucket : 'excluded';
-                    foreach ([$key, 'total'] as $target) {
-                        $row = $target === 'total' ? $total : $matrixRows[$target];
-                        $row['cells'][$kind.':'.$state] += (int) $group->total;
-                        $row['cells'][$kind.':total'] += (int) $group->total;
-                        if ($state === 'excluded') {
-                            $row['cells'][$kind.':'.$bucket] += (int) $group->total;
+                if ($hasSnapshot) {
+                    $groups = $snapshot['rows'];
+                } else {
+                    $groups = collect();
+                }
+                if ($hasSnapshot) {
+                    foreach ($groups as $group) {
+                        $key = $rowByWorkzone[$group->normalized_workzone ?? ''] ?? 'unmapped';
+                        $matrixRows[$key] ??= [...$this->emptyRow(
+                            $key,
+                            $groupBySto ? 'STO belum terdata' : ($groupByBranch ? 'Branch belum terpetakan' : 'Wilayah belum terpetakan'),
+                            $reasons,
+                            $groupBySto ? self::UNMAPPED_GROUP : ($groupByBranch ? 'Belum terpetakan' : null),
+                        ), 'region_key' => $groupByBranch ? 'region:unmapped' : null];
+                        $kind = $this->coverage->ticketKind($group->jenis_tiket_2);
+                        $bucket = $group->exclude_bucket;
+                        $state = in_array($bucket, ['included', 'not_excluded'], true) ? $bucket : 'excluded';
+                        foreach ([$key, 'total'] as $target) {
+                            $row = $target === 'total' ? $total : $matrixRows[$target];
+                            $row['cells'][$kind.':'.$state] += (int) $group->total;
+                            $row['cells'][$kind.':total'] += (int) $group->total;
+                            if ($state === 'excluded') {
+                                $row['cells'][$kind.':'.$bucket] += (int) $group->total;
+                            }
+                            $row['count'] += (int) $group->total;
+                            if ($target === 'total') {
+                                $total = $row;
+                            } else {
+                                $matrixRows[$target] = $row;
+                            }
                         }
-                        $row['count'] += (int) $group->total;
-                        if ($target === 'total') {
-                            $total = $row;
+                    }
+
+                    $stats = [
+                        'total' => (int) $total['count'],
+                        'without_lop' => (int) collect(self::KINDS)->keys()->sum(fn (string $kind) => $total['cells'][$kind.':not_excluded']),
+                        'with_lop' => (int) collect(self::KINDS)->keys()->sum(fn (string $kind) => $total['cells'][$kind.':included']),
+                        'excluded' => (int) collect(self::KINDS)->keys()->sum(fn (string $kind) => $total['cells'][$kind.':excluded']),
+                    ];
+                    $chartRows = collect(['gamas' => 'GAMAS', 'infracare' => 'INFRACARE', 'preman' => 'PREMAN'])
+                        ->map(function (string $label, string $kind) use ($total): array {
+                            return ['kind' => $kind, 'label' => $label, 'count' => (int) $total['cells'][$kind.':total']];
+                        })
+                        ->filter(fn (array $row) => $row['count'] > 0)
+                        ->sortByDesc('count')->values();
+                    $maxCount = max(1, (int) $chartRows->max('count'));
+                    $chartRows = $chartRows->map(fn (array $row) => [...$row, 'width' => $row['count'] / $maxCount * 100]);
+
+                    $query = clone $base;
+                    if ($filters['matrix_region'] !== '') {
+                        $zones = array_keys(array_filter($rowByWorkzone, fn ($key, $zone) => $key === $filters['matrix_region']
+                            || ($groupByBranch && ($regionByWorkzone[$zone] ?? '') === $filters['matrix_region']), ARRAY_FILTER_USE_BOTH));
+                        if ($filters['matrix_region'] === 'unmapped' || ($groupByBranch && $filters['matrix_region'] === 'region:unmapped')) {
+                            $query->where(fn (Builder $q) => $q->whereNull('workzone')
+                                ->orWhereNotIn(DB::raw('UPPER(TRIM(workzone))'), $knownWorkzones)
+                                ->orWhereIn(DB::raw('UPPER(TRIM(workzone))'), $zones));
                         } else {
-                            $matrixRows[$target] = $row;
+                            $query->whereIn(DB::raw('UPPER(TRIM(workzone))'), $zones);
                         }
                     }
-                }
-
-                $stats = [
-                    'total' => (int) $total['count'],
-                    'without_lop' => (int) collect(self::KINDS)->keys()->sum(fn (string $kind) => $total['cells'][$kind.':not_excluded']),
-                    'with_lop' => (int) collect(self::KINDS)->keys()->sum(fn (string $kind) => $total['cells'][$kind.':included']),
-                    'excluded' => (int) collect(self::KINDS)->keys()->sum(fn (string $kind) => $total['cells'][$kind.':excluded']),
-                ];
-                $chartRows = collect(['gamas' => 'GAMAS', 'infracare' => 'INFRACARE', 'preman' => 'PREMAN'])
-                    ->map(function (string $label, string $kind) use ($total): array {
-                        return ['kind' => $kind, 'label' => $label, 'count' => (int) $total['cells'][$kind.':total']];
-                    })
-                    ->filter(fn (array $row) => $row['count'] > 0)
-                    ->sortByDesc('count')->values();
-                $maxCount = max(1, (int) $chartRows->max('count'));
-                $chartRows = $chartRows->map(fn (array $row) => [...$row, 'width' => $row['count'] / $maxCount * 100]);
-
-                $query = clone $base;
-                if ($filters['matrix_region'] !== '') {
-                    $zones = array_keys(array_filter($rowByWorkzone, fn ($key, $zone) => $key === $filters['matrix_region']
-                        || ($groupByBranch && ($regionByWorkzone[$zone] ?? '') === $filters['matrix_region']), ARRAY_FILTER_USE_BOTH));
-                    if ($filters['matrix_region'] === 'unmapped' || ($groupByBranch && $filters['matrix_region'] === 'region:unmapped')) {
-                        $query->where(fn (Builder $q) => $q->whereNull('workzone')
-                            ->orWhereNotIn(DB::raw('UPPER(TRIM(workzone))'), $knownWorkzones)
-                            ->orWhereIn(DB::raw('UPPER(TRIM(workzone))'), $zones));
-                    } else {
-                        $query->whereIn(DB::raw('UPPER(TRIM(workzone))'), $zones);
+                    if ($filters['matrix_group'] !== '') {
+                        if ($filters['matrix_group'] === self::UNMAPPED_GROUP) {
+                            $query->where(fn (Builder $q) => $q->whereNull('workzone')
+                                ->orWhereNotIn(DB::raw('UPPER(TRIM(workzone))'), $knownWorkzones));
+                        } else {
+                            $groupZones = array_keys(array_filter(
+                                $rowByWorkzone,
+                                fn ($key) => ($rowGroups[$key] ?? null) === $filters['matrix_group'],
+                                ARRAY_FILTER_USE_BOTH,
+                            ));
+                            $query->whereIn(DB::raw('UPPER(TRIM(workzone))'), $groupZones);
+                        }
                     }
-                }
-                if ($filters['matrix_group'] !== '') {
-                    if ($filters['matrix_group'] === self::UNMAPPED_GROUP) {
-                        $query->where(fn (Builder $q) => $q->whereNull('workzone')
-                            ->orWhereNotIn(DB::raw('UPPER(TRIM(workzone))'), $knownWorkzones));
-                    } else {
-                        $groupZones = array_keys(array_filter(
-                            $rowByWorkzone,
-                            fn ($key) => ($rowGroups[$key] ?? null) === $filters['matrix_group'],
-                            ARRAY_FILTER_USE_BOTH,
-                        ));
-                        $query->whereIn(DB::raw('UPPER(TRIM(workzone))'), $groupZones);
+                    if ($filters['detail_kind'] !== '') {
+                        $types = $groups->pluck('jenis_tiket_2')->unique()
+                            ->filter(fn ($type) => $this->coverage->ticketKind($type) === $filters['detail_kind'])->values();
+                        $query->whereIn('jenis_tiket_2', $types);
                     }
+                    if ($filters['reason'] !== '') {
+                        $query->whereIn(DB::raw('UPPER(TRIM(incident))'), $buckets[$filters['reason']] ?? []);
+                        $query->whereNotIn(DB::raw('UPPER(TRIM(incident))'), $included);
+                    } elseif ($filters['exclude_state'] === 'included') {
+                        $query->whereIn(DB::raw('UPPER(TRIM(incident))'), $included);
+                    } elseif ($filters['exclude_state'] === 'mapping') {
+                        $query->where(function (Builder $mapping) use ($included, $excluded) {
+                            $mapping->whereIn(DB::raw('UPPER(TRIM(incident))'), $included)
+                                ->orWhere(function (Builder $excludedOnly) use ($excluded, $included) {
+                                    $excludedOnly->whereIn(DB::raw('UPPER(TRIM(incident))'), array_keys($excluded))
+                                        ->whereNotIn(DB::raw('UPPER(TRIM(incident))'), $included);
+                                });
+                        });
+                    } elseif ($filters['exclude_state'] === 'excluded') {
+                        $query->whereIn(DB::raw('UPPER(TRIM(incident))'), array_keys($excluded));
+                        $query->whereNotIn(DB::raw('UPPER(TRIM(incident))'), $included);
+                    } elseif ($filters['exclude_state'] === 'not_excluded') {
+                        $query->whereNotIn(DB::raw('UPPER(TRIM(incident))'), array_keys($excluded));
+                        $query->whereNotIn(DB::raw('UPPER(TRIM(incident))'), $included);
+                    }
+                    // The matrix already partitions every matching ticket by all
+                    // detail dimensions. Sum those groups instead of scanning the
+                    // external source a third time just for pagination COUNT(*).
+                    $detailTotal = $this->detailGroupCount($groups, $filters, $rowByWorkzone, $regionByWorkzone, $rowGroups, $groupByBranch);
+                    $rawTickets = $this->coverage->readSource($query->select(['id_ticket', 'incident', 'jenis_tiket_2', 'workzone'])
+                        ->selectRaw("{$reportedDate} AS reported_day")->orderByDesc('id_ticket')->forPage($page, 25));
+                    $checkedAt = Carbon::parse($snapshot['checked_at']);
+                    [$manualLopRows, $manualLopTotal] = $this->manualLopCounts(
+                        $user, $filters, $areas, $selectedAreas, $context['selectedBranches'], $branchesById,
+                        $matrixRows, $groupByBranch, $groupBySto,
+                    );
                 }
-                if ($filters['detail_kind'] !== '') {
-                    $types = $groups->pluck('jenis_tiket_2')->unique()
-                        ->filter(fn ($type) => $this->coverage->ticketKind($type) === $filters['detail_kind'])->values();
-                    $query->whereIn('jenis_tiket_2', $types);
-                }
-                if ($filters['reason'] !== '') {
-                    $query->whereIn(DB::raw('UPPER(TRIM(incident))'), $buckets[$filters['reason']] ?? []);
-                    $query->whereNotIn(DB::raw('UPPER(TRIM(incident))'), $included);
-                } elseif ($filters['exclude_state'] === 'included') {
-                    $query->whereIn(DB::raw('UPPER(TRIM(incident))'), $included);
-                } elseif ($filters['exclude_state'] === 'mapping') {
-                    $query->where(function (Builder $mapping) use ($included, $excluded) {
-                        $mapping->whereIn(DB::raw('UPPER(TRIM(incident))'), $included)
-                            ->orWhere(function (Builder $excludedOnly) use ($excluded, $included) {
-                                $excludedOnly->whereIn(DB::raw('UPPER(TRIM(incident))'), array_keys($excluded))
-                                    ->whereNotIn(DB::raw('UPPER(TRIM(incident))'), $included);
-                            });
-                    });
-                } elseif ($filters['exclude_state'] === 'excluded') {
-                    $query->whereIn(DB::raw('UPPER(TRIM(incident))'), array_keys($excluded));
-                    $query->whereNotIn(DB::raw('UPPER(TRIM(incident))'), $included);
-                } elseif ($filters['exclude_state'] === 'not_excluded') {
-                    $query->whereNotIn(DB::raw('UPPER(TRIM(incident))'), array_keys($excluded));
-                    $query->whereNotIn(DB::raw('UPPER(TRIM(incident))'), $included);
-                }
-                // The matrix already partitions every matching ticket by all
-                // detail dimensions. Sum those groups instead of scanning the
-                // external source a third time just for pagination COUNT(*).
-                $detailTotal = $this->detailGroupCount($groups, $filters, $rowByWorkzone, $regionByWorkzone, $rowGroups, $groupByBranch);
-                $rawTickets = $this->coverage->readSource($query->select(['id_ticket', 'incident', 'jenis_tiket_2', 'workzone'])
-                    ->selectRaw("{$reportedDate} AS reported_day")->orderByDesc('id_ticket')->forPage($page, 25));
-                $checkedAt = Carbon::parse($snapshot['checked_at']);
-                [$manualLopRows, $manualLopTotal] = $this->manualLopCounts(
-                    $user, $filters, $areas, $selectedAreas, $context['selectedBranches'], $branchesById,
-                    $matrixRows, $groupByBranch, $groupBySto,
-                );
             } catch (Throwable $exception) {
                 report($exception);
                 $sourceUnavailable = true;
+                $sourceLoading = false;
+                $sourceRefreshing = false;
                 $stats = null;
                 $chartRows = collect();
                 $rawTickets = collect();
                 $detailTotal = 0;
             }
+        }
+        if ($sourceLoading || $sourceUnavailable) {
+            $stats = null;
         }
         $rows = $this->coverage->presentRows($rawTickets, $lopOccupancy, $excluded, $areas, $branches, $user)
             ->map(fn ($row) => [...$row, 'is_included' => isset($lopOccupancy[$row['incident']]),
@@ -344,11 +363,267 @@ class TicketExcludeMonitoringService
             'serviceAreaNames' => $serviceAreaNames, 'regions' => $context['regions'],
             'matrixRows' => $matrixRows, 'matrixGroups' => $matrixGroups, 'totals' => $total,
             'tickets' => $tickets, 'stats' => $stats, 'chartRows' => $chartRows, 'reasons' => $reasons,
-            'kinds' => self::KINDS, 'sourceUnavailable' => $sourceUnavailable, 'checkedAt' => $checkedAt,
+            'kinds' => self::KINDS, 'sourceUnavailable' => $sourceUnavailable, 'sourceLoading' => $sourceLoading,
+            'sourceRefreshing' => $sourceRefreshing, 'sourceProgress' => $sourceProgress, 'checkedAt' => $checkedAt,
             'detailLabel' => $detailLabel, 'groupBySto' => $groupBySto, 'groupByBranch' => $groupByBranch,
             'scopeLabel' => $user->hasRole(UserRole::SUPER_ADMIN) ? 'Seluruh wilayah' : $this->visibility->label($user),
             'scopeWarning' => $user->hasRole(UserRole::ADMIN) && $areas->isEmpty(),
         ];
+    }
+
+    /** Build a bounded, idempotent source aggregate one primary-key range at a time. */
+    public function processSnapshotChunk(int $userId, array $input, string $snapshotKey, ?int $startId): ?int
+    {
+        $currentSnapshot = Cache::get($snapshotKey);
+        if (is_array($currentSnapshot) && ($currentSnapshot['fresh_until'] ?? 0) > now()->timestamp) {
+            return null;
+        }
+
+        $user = User::query()->find($userId);
+        if (! $user || ! $user->isActive()) {
+            throw new RuntimeException('Akun peminta snapshot monitoring tidak aktif.');
+        }
+
+        $stateKey = $snapshotKey.':state';
+        $state = Cache::get($stateKey, []);
+        if (! isset($state['run_id'])) {
+            throw new RuntimeException('Status agregasi monitoring tidak tersedia. Muat ulang halaman untuk memulai ulang.');
+        }
+        $context = $this->coverage->monitoringContext($user, $input);
+        [$base] = $this->coverage->sourceQuery(
+            $context['filters'], $context['selectedAreas'], $context['restrictWorkzones'],
+        );
+        $bucketByIncident = $this->snapshotIncidentBuckets($snapshotKey);
+
+        if (! isset($state['min_id'], $state['max_id'])) {
+            $bounds = $this->coverage->readSource(
+                DB::connection('mysql_dompis')->table('ticket')->selectRaw('MIN(id_ticket) AS min_id, MAX(id_ticket) AS max_id')
+            )->first();
+            $minimum = (int) ($bounds->min_id ?? 0);
+            $maximum = (int) ($bounds->max_id ?? 0);
+            $chunkSize = max(1000, min(50000, (int) config('incident-monitoring.chunk_size', 10000)));
+            if ($minimum === 0 || $maximum < $minimum) {
+                $this->completeSnapshot($snapshotKey, collect(), now('Asia/Jakarta')->toIso8601String());
+
+                return null;
+            }
+            $state = [
+                'status' => 'running', 'min_id' => $minimum, 'max_id' => $maximum,
+                'chunk_size' => $chunkSize, 'next_id' => $minimum, 'completed_chunks' => 0,
+                'total_chunks' => (int) ceil(($maximum - $minimum + 1) / $chunkSize),
+                'run_id' => $state['run_id'],
+            ];
+        }
+
+        $minimum = (int) $state['min_id'];
+        $maximum = (int) $state['max_id'];
+        $chunkSize = (int) $state['chunk_size'];
+        $start = $startId ?? (int) ($state['next_id'] ?? $minimum);
+        $end = min($start + $chunkSize - 1, $maximum);
+        $chunkKey = $snapshotKey.':chunk:'.$state['run_id'].':'.$start;
+        $chunkRows = Cache::get($chunkKey);
+
+        if (! is_array($chunkRows)) {
+            $query = (clone $base)->whereBetween('id_ticket', [$start, $end])
+                ->select('jenis_tiket_2')
+                ->selectRaw('UPPER(TRIM(workzone)) AS normalized_workzone')
+                ->selectRaw('UPPER(TRIM(incident)) AS normalized_incident')
+                ->selectRaw('COUNT(*) AS total')
+                ->groupBy('normalized_workzone', 'normalized_incident', 'jenis_tiket_2');
+            $chunkRows = [];
+            foreach ($this->coverage->readSource($query) as $row) {
+                $bucket = $bucketByIncident[$row->normalized_incident] ?? 'not_excluded';
+                $key = json_encode([
+                    $row->normalized_workzone, $row->jenis_tiket_2, $bucket,
+                ], JSON_UNESCAPED_UNICODE | JSON_INVALID_UTF8_SUBSTITUTE);
+                if (! isset($chunkRows[$key])) {
+                    $chunkRows[$key] = [
+                        'jenis_tiket_2' => $row->jenis_tiket_2,
+                        'normalized_workzone' => $row->normalized_workzone,
+                        'exclude_bucket' => $bucket,
+                        'total' => 0,
+                    ];
+                }
+                $chunkRows[$key]['total'] += (int) $row->total;
+            }
+            $chunkRows = array_values($chunkRows);
+            Cache::put($chunkKey, $chunkRows, 21600);
+        }
+
+        $next = $end < $maximum ? $end + 1 : null;
+        $state = [
+            ...$state,
+            'status' => 'running',
+            'start_id' => $next ?? $start,
+            'next_id' => $next,
+            'completed_chunks' => (int) floor(($end - $minimum) / $chunkSize) + 1,
+            'updated_at' => now()->timestamp,
+        ];
+        Cache::put($stateKey, $state, 21600);
+
+        if ($next !== null) {
+            return $next;
+        }
+
+        $aggregated = [];
+        for ($chunkStart = $minimum; $chunkStart <= $maximum; $chunkStart += $chunkSize) {
+            $rows = Cache::get($snapshotKey.':chunk:'.$state['run_id'].':'.$chunkStart);
+            if (! is_array($rows)) {
+                throw new RuntimeException('Potongan agregasi monitoring belum tersedia; proses dapat dicoba ulang.');
+            }
+            foreach ($rows as $row) {
+                $key = json_encode([
+                    $row['normalized_workzone'], $row['jenis_tiket_2'], $row['exclude_bucket'],
+                ], JSON_UNESCAPED_UNICODE | JSON_INVALID_UTF8_SUBSTITUTE);
+                if (! isset($aggregated[$key])) {
+                    $aggregated[$key] = $row;
+                } else {
+                    $aggregated[$key]['total'] += $row['total'];
+                }
+            }
+        }
+
+        $rows = collect(array_values($aggregated))->map(fn (array $row) => (object) $row);
+        $this->completeSnapshot($snapshotKey, $rows, now('Asia/Jakarta')->toIso8601String());
+
+        return null;
+    }
+
+    private function matrixSnapshotKey(User $user, Builder $query, array $included, array $buckets): string
+    {
+        sort($included, SORT_STRING);
+        ksort($buckets, SORT_STRING);
+        foreach ($buckets as &$incidents) {
+            sort($incidents, SORT_STRING);
+        }
+        unset($incidents);
+
+        return 'incident:exclude-matrix:v1:'.hash('sha256', serialize([
+            (int) $user->getKey(), $query->getConnection()->getName(),
+            $query->getConnection()->getDatabaseName(), $query->getConnection()->getConfig('host'),
+            $query->getConnection()->getConfig('port'), $query->toSql(), $query->getBindings(),
+            $included, $buckets,
+        ]));
+    }
+
+    /** Classification is fixed for the snapshot run and invalidated by the key fingerprint. */
+    private function snapshotIncidentBuckets(string $snapshotKey): array
+    {
+        $cacheKey = $snapshotKey.':buckets';
+        $cached = Cache::get($cacheKey);
+        if (is_array($cached)) {
+            return $cached;
+        }
+
+        $validReasons = collect(ExcludeReason::cases())->map(fn (ExcludeReason $reason) => $reason->value)->flip();
+        $buckets = QeLop::withTrashed()
+            ->whereNotNull('incident')
+            ->pluck('incident')
+            ->map(fn ($incident) => $this->coverage->normalize($incident))
+            ->filter()
+            ->mapWithKeys(fn (string $incident) => [$incident => 'included'])
+            ->all();
+        foreach (DB::table('incident_excludes')->get(['incident', 'keterangan_exclude']) as $excludedIncident) {
+            $incident = $this->coverage->normalize($excludedIncident->incident);
+            if ($incident !== '' && ! isset($buckets[$incident])) {
+                $reason = $excludedIncident->keterangan_exclude ?? '';
+                $buckets[$incident] = isset($validReasons[$reason]) ? $reason : 'other';
+            }
+        }
+        Cache::put($cacheKey, $buckets, 21600);
+
+        return $buckets;
+    }
+
+    private function queueMatrixSnapshot(User $user, array $filters, string $snapshotKey): array
+    {
+        $stateKey = $snapshotKey.':state';
+        $state = Cache::get($stateKey, []);
+        $isActive = in_array($state['status'] ?? '', ['queued', 'running'], true)
+            && (int) ($state['updated_at'] ?? 0) > now()->subMinutes(5)->timestamp;
+        if ($isActive) {
+            return $this->publicSnapshotProgress($state);
+        }
+        if (($state['status'] ?? '') === 'failed' && (int) ($state['failed_at'] ?? 0) > now()->subMinute()->timestamp) {
+            return $this->publicSnapshotProgress($state);
+        }
+        $queueDriver = config('queue.connections.'.config('queue.default').'.driver');
+        if (! in_array($queueDriver, ['database', 'redis', 'sqs', 'beanstalkd'], true)) {
+            throw new RuntimeException('Queue monitoring harus menggunakan worker asynchronous.');
+        }
+        if (config('cache.stores.'.config('cache.default').'.driver') === 'array') {
+            throw new RuntimeException('Cache monitoring harus dibagikan antara aplikasi dan worker, bukan menggunakan cache array.');
+        }
+
+        $lock = Cache::lock($snapshotKey.':dispatch', 30);
+        if (! $lock->get()) {
+            return $this->publicSnapshotProgress($state ?: ['status' => 'queued', 'completed_chunks' => 0]);
+        }
+
+        try {
+            $snapshot = Cache::get($snapshotKey);
+            if (is_array($snapshot) && ($snapshot['fresh_until'] ?? 0) > now()->timestamp) {
+                return ['status' => 'complete', 'completed_chunks' => 0];
+            }
+            $state = Cache::get($stateKey, []);
+            $isActive = in_array($state['status'] ?? '', ['queued', 'running'], true)
+                && (int) ($state['updated_at'] ?? 0) > now()->subMinutes(5)->timestamp;
+            if ($isActive) {
+                return $this->publicSnapshotProgress($state);
+            }
+            $resumeFailed = ($state['status'] ?? '') === 'failed';
+            $resumeAt = ($resumeFailed || isset($state['next_id'])) && isset($state['next_id'])
+                ? (int) $state['next_id'] : null;
+            $resumeRun = $resumeFailed || (isset($state['run_id']) && isset($state['next_id']));
+            if (! $resumeRun) {
+                $state = [
+                    'run_id' => bin2hex(random_bytes(12)),
+                    'completed_chunks' => 0,
+                ];
+            }
+            $queuedState = [
+                ...$state,
+                'status' => 'queued',
+                'completed_chunks' => (int) ($state['completed_chunks'] ?? 0),
+                'updated_at' => now()->timestamp,
+            ];
+            Cache::put($stateKey, $queuedState, 21600);
+            try {
+                BuildTicketExcludeSnapshotChunk::dispatch((int) $user->getKey(), $filters, $snapshotKey, $resumeAt);
+            } catch (Throwable $exception) {
+                Cache::put($stateKey, [...$queuedState, 'status' => 'failed', 'failed_at' => now()->timestamp], 21600);
+                throw $exception;
+            }
+
+            return $this->publicSnapshotProgress($queuedState);
+        } finally {
+            $lock->release();
+        }
+    }
+
+    private function publicSnapshotProgress(array $state): array
+    {
+        return [
+            'status' => $state['status'] ?? 'queued',
+            'completed_chunks' => (int) ($state['completed_chunks'] ?? 0),
+            'total_chunks' => (int) ($state['total_chunks'] ?? 0),
+        ];
+    }
+
+    private function completeSnapshot(string $snapshotKey, Collection $rows, string $checkedAt): void
+    {
+        $freshFor = max(60, min(3600, (int) config('incident-monitoring.snapshot_cache_seconds', 600)));
+        Cache::put($snapshotKey, [
+            'rows' => $rows,
+            'checked_at' => $checkedAt,
+            'fresh_until' => now()->timestamp + $freshFor,
+        ], 21600);
+        $state = Cache::get($snapshotKey.':state', []);
+        Cache::put($snapshotKey.':state', [
+            ...$state,
+            'status' => 'complete',
+            'updated_at' => now()->timestamp,
+        ], 21600);
     }
 
     /** Detail list untuk satu angka pada tabel monitoring tiket. */
@@ -379,7 +654,8 @@ class TicketExcludeMonitoringService
             'isManual' => false, 'isLopList' => in_array($cell, ['create_lop', 'insera'], true),
             'cell' => $cell, 'tickets' => $data['tickets'],
             'manualLops' => collect(), 'filters' => $data['filters'],
-            'sourceUnavailable' => $data['sourceUnavailable'], 'detailLabel' => $data['detailLabel'],
+            'sourceUnavailable' => $data['sourceUnavailable'], 'sourceLoading' => $data['sourceLoading'],
+            'detailLabel' => $data['detailLabel'],
             'cellLabel' => $this->cellLabel($cell), 'kinds' => $data['kinds'], 'reasons' => $data['reasons'],
         ];
     }

@@ -6,12 +6,14 @@
             <p class="mt-1 text-sm text-ink-600 dark:text-ink-300">{{ $detailLabel }}</p>
         </div>
         <p class="text-sm font-semibold tabular-nums text-ink-700 dark:text-ink-200">
-            {{ number_format($isManual ? $manualLops->total() : $tickets->total(), 0, ',', '.') }} data
+            {{ ($sourceUnavailable || $sourceLoading) && ! $isManual ? '—' : number_format($isManual ? $manualLops->total() : $tickets->total(), 0, ',', '.') }} data
         </p>
     </header>
 
     @if ($sourceUnavailable)
         <p role="status" class="rounded-md border border-amber-200 bg-amber-50 p-4 text-sm text-amber-800 dark:border-amber-800 dark:bg-amber-950/30 dark:text-amber-200">Detail belum tersedia karena sumber tiket Dompis belum dapat dimuat.</p>
+    @elseif ($sourceLoading)
+        <p role="status" class="rounded-md border border-blue-200 bg-blue-50 p-4 text-sm text-blue-800 dark:border-blue-800 dark:bg-blue-950/30 dark:text-blue-200">Data tiket sedang disiapkan di antrean.</p>
     @elseif ($isManual)
         @if ($manualLops->isEmpty())
             <p role="status" class="rounded-md border border-dashed border-ink-200 p-6 text-center text-sm text-ink-500 dark:border-ink-700 dark:text-ink-400">Tidak ada LOP manual pada pilihan ini.</p>

@@ -23,6 +23,8 @@
 
     @if ($sourceUnavailable)
         <p role="status" class="border-t border-amber-200 bg-amber-50 p-4 text-sm text-amber-800 dark:border-amber-800 dark:bg-amber-950/30 dark:text-amber-200">Jumlah tiket belum dapat dipastikan karena sumber tiket Dompis belum dapat dimuat.</p>
+    @elseif ($sourceLoading)
+        <p role="status" class="border-t border-blue-200 bg-blue-50 p-4 text-sm text-blue-800 dark:border-blue-800 dark:bg-blue-950/30 dark:text-blue-200">Agregasi tiket sedang berjalan bertahap. Nilai akan tampil otomatis setelah selesai.</p>
     @endif
 
     <div class="space-y-5 p-4 pt-0 sm:p-5 sm:pt-0">

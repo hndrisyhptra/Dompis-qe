@@ -67,6 +67,9 @@ class IncidentMonitoringController extends Controller
             'revision' => $data['liveRevision'],
             'updatedAt' => $data['checkedAt']?->toIso8601String(),
             'sourceUnavailable' => $data['sourceUnavailable'],
+            'sourceLoading' => $data['sourceLoading'],
+            'sourceRefreshing' => $data['sourceRefreshing'],
+            'sourceProgress' => $data['sourceProgress'],
         ])->header('Cache-Control', 'private, no-store, no-cache, must-revalidate');
     }
 

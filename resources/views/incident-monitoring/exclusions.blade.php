@@ -27,7 +27,7 @@
         </div>
         <div class="flex flex-wrap items-center gap-2">
             <a href="{{ route('incident-monitoring.bulk-exclusions') }}" class="inline-flex min-h-11 items-center rounded-md border border-ink-200 px-3 text-sm font-semibold text-ink-700 hover:bg-ink-50 focus-visible:outline-2 focus-visible:outline-brand-500 dark:border-ink-700 dark:text-ink-200 dark:hover:bg-ink-800">Exclude Massal</a>
-            @if ($sourceUnavailable)
+            @if ($sourceUnavailable || $sourceLoading)
                 <button type="button" disabled title="Sumber tiket belum tersedia. Coba kembali sebelum download." class="min-h-11 rounded-md border border-ink-200 px-4 text-sm font-semibold text-ink-400 disabled:cursor-not-allowed dark:border-ink-700">Download Excel</button>
             @else
                 <details class="relative">

@@ -2334,6 +2334,19 @@ window.monitoringAutoRefresh = (endpoint, initialRevision, initialUpdatedAt) => 
             });
             if (!response.ok) throw new Error(`Refresh gagal (${response.status}).`);
             const data = await response.json();
+            if (data.sourceLoading) {
+                const progress = data.sourceProgress || {};
+                const completed = Number(progress.completed_chunks || 0);
+                const total = Number(progress.total_chunks || 0);
+                this.setMonitoringRefreshMessage(total > 0
+                    ? `Menyiapkan data tiket · ${completed.toLocaleString("id-ID")} dari ${total.toLocaleString("id-ID")} bagian selesai.`
+                    : "Menyiapkan data tiket di antrean…");
+                return;
+            }
+            if (data.sourceRefreshing) {
+                this.setMonitoringRefreshMessage("Memperbarui ringkasan tiket di antrean; data terakhir tetap ditampilkan.");
+                return;
+            }
             if (data.sourceUnavailable) {
                 this.monitoringFailureCount += 1;
                 this.monitoringRetryAfter = Date.now() + Math.min(120000, 30000 * this.monitoringFailureCount);

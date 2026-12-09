@@ -19,7 +19,7 @@
 
 <section aria-labelledby="ticket-summary-heading" class="overflow-hidden rounded-md border border-ink-100 bg-white dark:border-ink-800 dark:bg-ink-900">
     <div class="flex flex-wrap items-center justify-between gap-2 border-b border-ink-100 px-4 py-3 dark:border-ink-800" role="status" aria-live="polite">
-        <span class="text-xs text-ink-500 dark:text-ink-400" x-text="monitoringRefreshMessage">Pembaruan otomatis setiap 30 detik · terakhir diperbarui {{ $checkedAt?->format('H:i:s') ?? 'belum tersedia' }} WIB</span>
+        <span class="text-xs text-ink-500 dark:text-ink-400" x-text="monitoringRefreshMessage">@if ($sourceLoading) Menyiapkan data tiket di antrean… @elseif ($sourceRefreshing) Memperbarui data; snapshot sebelumnya tetap ditampilkan. @else Pembaruan otomatis setiap 30 detik · terakhir diperbarui {{ $checkedAt?->format('H:i:s') ?? 'belum tersedia' }} WIB @endif</span>
         <button type="button" @click="refreshMonitoring(true)" :disabled="monitoringRefreshing" :aria-busy="monitoringRefreshing" title="Perbarui data sekarang" aria-label="Perbarui data Monitoring Tiket sekarang" class="inline-flex min-h-9 items-center rounded-md border border-ink-200 px-3 text-xs font-semibold text-ink-700 hover:bg-ink-50 focus-visible:outline-2 focus-visible:outline-brand-500 disabled:cursor-wait disabled:opacity-60 dark:border-ink-700 dark:text-ink-200 dark:hover:bg-ink-800">
             <span x-text="monitoringRefreshing ? 'Memperbarui…' : 'Perbarui'">Perbarui</span>
         </button>
@@ -31,13 +31,18 @@
                 <p class="font-semibold">Data tiket Dompis belum dapat dimuat.</p>
                 <p class="mt-1">Jumlah tiket belum dapat dipastikan. Data sebelumnya dipertahankan saat pembaruan otomatis gagal.</p>
             </div>
+        @elseif ($sourceLoading)
+            <div role="status" class="rounded-md border border-blue-200 bg-blue-50 p-4 text-sm text-blue-800 dark:border-blue-800 dark:bg-blue-950/30 dark:text-blue-200">
+                <p class="font-semibold">Data tiket sedang disiapkan.</p>
+                <p class="mt-1">Agregasi berjalan bertahap di antrean. Halaman akan menampilkan hasil setelah proses selesai.</p>
+            </div>
         @endif
 
         <section aria-label="Ringkasan status tiket" class="grid grid-cols-2 gap-3 lg:grid-cols-4">
             @foreach ([['total', 'Total tiket', 'all'], ['without_lop', 'Belum memiliki LOP', 'not_excluded'], ['with_lop', 'Sudah memiliki LOP', 'included'], ['excluded', 'Tiket Exclude', 'excluded']] as [$key, $label, $state])
                 <a href="{{ $detailUrl(['exclude_state' => $state]) }}" class="rounded-md border bg-white p-4 transition hover:border-brand-300 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-500 dark:bg-ink-900 sm:p-5 {{ $filters['exclude_state'] === $state ? 'border-brand-300 dark:border-brand-600' : 'border-ink-100 dark:border-ink-800' }}">
                     <p class="text-sm font-medium text-ink-600 dark:text-ink-300">{{ $label }}</p>
-                    <p class="mt-2 text-3xl font-semibold tracking-tight tabular-nums {{ $key === 'excluded' ? 'text-emerald-800 dark:text-emerald-300' : 'text-ink-900 dark:text-white' }}">{{ $stats === null ? '—' : number_format($stats[$key], 0, ',', '.') }}</p>
+                    <p class="mt-2 text-3xl font-semibold tracking-tight tabular-nums {{ $key === 'excluded' ? 'text-emerald-800 dark:text-emerald-300' : 'text-ink-900 dark:text-white' }}">{{ ($stats === null || $sourceLoading) ? '—' : number_format($stats[$key], 0, ',', '.') }}</p>
                     @if ($key === 'total')<p class="mt-1 text-xs text-ink-500 dark:text-ink-400">Klik untuk melihat seluruh tiket</p>@endif
                 </a>
             @endforeach
@@ -51,7 +56,9 @@
                 </div>
                 @if ($filters['detail_kind'] !== '')<a href="{{ $detailUrl(['detail_kind' => '']) }}" class="inline-flex min-h-9 items-center text-sm font-medium text-brand-600 hover:underline dark:text-brand-300">Semua jenis</a>@endif
             </div>
-            @if ($chartRows->isEmpty())
+            @if ($sourceLoading)
+                <p role="status" class="py-5 text-sm text-ink-500 dark:text-ink-400">Agregasi tiket sedang diproses bertahap.</p>
+            @elseif ($chartRows->isEmpty())
                 <p class="py-5 text-sm text-ink-500 dark:text-ink-400">Tidak ada tiket yang sesuai filter.</p>
             @else
                 <ul class="mt-3 space-y-1" aria-label="Jumlah tiket GAMAS, INFRACARE, dan PREMAN">
@@ -73,7 +80,7 @@
 <section id="ticket-details" aria-labelledby="ticket-details-title" class="scroll-mt-24 overflow-hidden rounded-md border border-ink-100 bg-white dark:border-ink-800 dark:bg-ink-900">
     <header class="flex flex-wrap items-start justify-between gap-3 p-4 sm:p-5">
         <div>
-            <h2 id="ticket-details-title" class="text-base font-semibold">Daftar Tiket Dompis <span class="text-ink-500 dark:text-ink-400">({{ $sourceUnavailable ? '—' : number_format($tickets->total(), 0, ',', '.') }})</span></h2>
+            <h2 id="ticket-details-title" class="text-base font-semibold">Daftar Tiket Dompis <span class="text-ink-500 dark:text-ink-400">{{ ($sourceUnavailable || $sourceLoading) ? '(—)' : '('.number_format($tickets->total(), 0, ',', '.').')' }}</span></h2>
             <p class="mt-1 text-sm text-ink-600 dark:text-ink-300">{{ $detailLabel }}</p>
         </div>
         @if ($filters['matrix_region'] !== '' || $filters['detail_kind'] !== '' || $filters['exclude_state'] !== 'all' || $filters['reason'] !== '')
@@ -82,6 +89,8 @@
     </header>
     @if ($sourceUnavailable)
         <p class="px-5 pb-5 text-sm text-ink-500 dark:text-ink-400">Detail belum tersedia karena sumber tiket belum dapat dimuat.</p>
+    @elseif ($sourceLoading)
+        <p role="status" class="px-5 pb-5 text-sm text-ink-500 dark:text-ink-400">Daftar tiket akan muncul setelah agregasi selesai.</p>
     @elseif ($tickets->isEmpty())
         <p role="status" class="px-5 pb-5 text-sm text-ink-500 dark:text-ink-400">Tidak ada tiket yang sesuai pilihan ini.</p>
     @else
