@@ -32,7 +32,7 @@
                 <p class="mt-1">Jumlah tiket belum dapat dipastikan. Data sebelumnya dipertahankan saat pembaruan otomatis gagal.</p>
             </div>
         @elseif ($sourceLoading)
-            <div role="status" class="rounded-md border border-blue-200 bg-blue-50 p-4 text-sm text-blue-800 dark:border-blue-800 dark:bg-blue-950/30 dark:text-blue-200">
+            <div data-monitoring-source-loading role="status" class="rounded-md border border-blue-200 bg-blue-50 p-4 text-sm text-blue-800 dark:border-blue-800 dark:bg-blue-950/30 dark:text-blue-200">
                 <p class="font-semibold">Data tiket sedang disiapkan.</p>
                 <p class="mt-1">Agregasi berjalan bertahap di antrean. Halaman akan menampilkan hasil setelah proses selesai.</p>
             </div>

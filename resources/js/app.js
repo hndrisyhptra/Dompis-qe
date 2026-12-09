@@ -2348,6 +2348,15 @@ window.monitoringAutoRefresh = (endpoint, initialRevision, initialUpdatedAt) => 
                 return;
             }
             if (data.sourceUnavailable) {
+                // During the first async load there is no previous good content
+                // to preserve. Replace the loading shell with the server's
+                // unavailable state so a failed queue/source job is visible.
+                if (liveContent.querySelector("[data-monitoring-source-loading]")
+                    && data.revision !== this.monitoringRevision) {
+                    liveContent.innerHTML = data.html;
+                    this.monitoringRevision = data.revision;
+                    liveContent.dataset.monitoringRevision = data.revision;
+                }
                 this.monitoringFailureCount += 1;
                 this.monitoringRetryAfter = Date.now() + Math.min(120000, 30000 * this.monitoringFailureCount);
                 this.setMonitoringRefreshMessage("Sumber tiket belum tersedia; data terakhir tetap ditampilkan.");
