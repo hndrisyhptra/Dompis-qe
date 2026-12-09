@@ -320,7 +320,7 @@ class TicketCoverageService
 
     /**
      * Reuse the exact aggregate across page/detail requests, never a user's HTML.
-     * SQL and bindings include scope, period, search, occupancy and exclusions.
+     * SQL and bindings include scope, period, search, and any source-side filters.
      * Failed reads are not cached as empty successful results.
      *
      * @return array{rows: Collection, checked_at: string}

@@ -155,14 +155,24 @@ class TicketExcludeMonitoringService
         if (! $restricted || $selectedAreas->isNotEmpty()) {
             try {
                 [$base, $reportedDate] = $this->coverage->sourceQuery($filters, $selectedAreas, $restricted);
-                [$classification, $bindings] = $this->classification($included, $buckets);
                 $groupQuery = (clone $base)->select('jenis_tiket_2')
                     ->selectRaw('UPPER(TRIM(workzone)) AS normalized_workzone')
-                    ->selectRaw("{$classification} AS exclude_bucket, COUNT(*) AS total", $bindings)
-                    ->groupBy('normalized_workzone', 'jenis_tiket_2', 'exclude_bucket');
+                    ->selectRaw('UPPER(TRIM(incident)) AS normalized_incident')
+                    ->selectRaw('COUNT(*) AS total')
+                    ->groupBy('normalized_workzone', 'normalized_incident', 'jenis_tiket_2');
                 $snapshot = $this->coverage->groupedSnapshot($groupQuery);
                 $groups = $snapshot['rows'];
+                $bucketByIncident = [];
+                foreach ($included as $incident) {
+                    $bucketByIncident[$incident] = 'included';
+                }
+                foreach ($buckets as $bucket => $incidents) {
+                    foreach ($incidents as $incident) {
+                        $bucketByIncident[$incident] = $bucket;
+                    }
+                }
                 foreach ($groups as $group) {
+                    $group->exclude_bucket = $bucketByIncident[$group->normalized_incident] ?? 'not_excluded';
                     $key = $rowByWorkzone[$group->normalized_workzone ?? ''] ?? 'unmapped';
                     $matrixRows[$key] ??= [...$this->emptyRow(
                         $key,
@@ -456,22 +466,6 @@ class TicketExcludeMonitoringService
             ?? ($user->branch_id ? AdminScopeType::BRANCH : null);
 
         return in_array($scope, [AdminScopeType::BRANCH, AdminScopeType::SERVICE_AREA], true);
-    }
-
-    private function classification(array $included, array $buckets): array
-    {
-        $sql = 'CASE';
-        $bindings = [];
-        if ($included !== []) {
-            $sql .= ' WHEN UPPER(TRIM(incident)) IN ('.implode(',', array_fill(0, count($included), '?')).") THEN 'included'";
-            $bindings = [...$bindings, ...$included];
-        }
-        foreach ($buckets as $reason => $incidents) {
-            $sql .= ' WHEN UPPER(TRIM(incident)) IN ('.implode(',', array_fill(0, count($incidents), '?')).') THEN ?';
-            $bindings = [...$bindings, ...$incidents, $reason];
-        }
-
-        return $included === [] && $buckets === [] ? ["'not_excluded'", []] : [$sql." ELSE 'not_excluded' END", $bindings];
     }
 
     private function detailGroupCount(Collection $groups, array $filters, array $rowByWorkzone, array $regionByWorkzone, array $rowGroups, bool $groupByBranch): int
