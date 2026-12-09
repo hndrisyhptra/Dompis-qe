@@ -179,6 +179,24 @@ class TicketExcludeMonitoringService
                         $sourceUnavailable = ! $sourceLoading;
                     }
                 }
+                $detailQuery = $this->detailQuery(
+                    clone $base,
+                    $filters,
+                    $rowByWorkzone,
+                    $regionByWorkzone,
+                    $rowGroups,
+                    $knownWorkzones,
+                    $groupByBranch,
+                    $included,
+                    array_keys($excluded),
+                    $buckets,
+                );
+                // The primary-key ordered page is small and can be shown while
+                // the full matrix aggregate is still being built in the queue.
+                $rawTickets = $this->coverage->readSource($detailQuery
+                    ->select(['id_ticket', 'incident', 'jenis_tiket_2', 'workzone'])
+                    ->selectRaw("{$reportedDate} AS reported_day")
+                    ->orderByDesc('id_ticket')->forPage($page, 25));
                 if ($hasSnapshot) {
                     $groups = $snapshot['rows'];
                 } else {
@@ -227,62 +245,10 @@ class TicketExcludeMonitoringService
                     $maxCount = max(1, (int) $chartRows->max('count'));
                     $chartRows = $chartRows->map(fn (array $row) => [...$row, 'width' => $row['count'] / $maxCount * 100]);
 
-                    $query = clone $base;
-                    if ($filters['matrix_region'] !== '') {
-                        $zones = array_keys(array_filter($rowByWorkzone, fn ($key, $zone) => $key === $filters['matrix_region']
-                            || ($groupByBranch && ($regionByWorkzone[$zone] ?? '') === $filters['matrix_region']), ARRAY_FILTER_USE_BOTH));
-                        if ($filters['matrix_region'] === 'unmapped' || ($groupByBranch && $filters['matrix_region'] === 'region:unmapped')) {
-                            $query->where(fn (Builder $q) => $q->whereNull('workzone')
-                                ->orWhereNotIn(DB::raw('UPPER(TRIM(workzone))'), $knownWorkzones)
-                                ->orWhereIn(DB::raw('UPPER(TRIM(workzone))'), $zones));
-                        } else {
-                            $query->whereIn(DB::raw('UPPER(TRIM(workzone))'), $zones);
-                        }
-                    }
-                    if ($filters['matrix_group'] !== '') {
-                        if ($filters['matrix_group'] === self::UNMAPPED_GROUP) {
-                            $query->where(fn (Builder $q) => $q->whereNull('workzone')
-                                ->orWhereNotIn(DB::raw('UPPER(TRIM(workzone))'), $knownWorkzones));
-                        } else {
-                            $groupZones = array_keys(array_filter(
-                                $rowByWorkzone,
-                                fn ($key) => ($rowGroups[$key] ?? null) === $filters['matrix_group'],
-                                ARRAY_FILTER_USE_BOTH,
-                            ));
-                            $query->whereIn(DB::raw('UPPER(TRIM(workzone))'), $groupZones);
-                        }
-                    }
-                    if ($filters['detail_kind'] !== '') {
-                        $types = $groups->pluck('jenis_tiket_2')->unique()
-                            ->filter(fn ($type) => $this->coverage->ticketKind($type) === $filters['detail_kind'])->values();
-                        $query->whereIn('jenis_tiket_2', $types);
-                    }
-                    if ($filters['reason'] !== '') {
-                        $query->whereIn(DB::raw('UPPER(TRIM(incident))'), $buckets[$filters['reason']] ?? []);
-                        $query->whereNotIn(DB::raw('UPPER(TRIM(incident))'), $included);
-                    } elseif ($filters['exclude_state'] === 'included') {
-                        $query->whereIn(DB::raw('UPPER(TRIM(incident))'), $included);
-                    } elseif ($filters['exclude_state'] === 'mapping') {
-                        $query->where(function (Builder $mapping) use ($included, $excluded) {
-                            $mapping->whereIn(DB::raw('UPPER(TRIM(incident))'), $included)
-                                ->orWhere(function (Builder $excludedOnly) use ($excluded, $included) {
-                                    $excludedOnly->whereIn(DB::raw('UPPER(TRIM(incident))'), array_keys($excluded))
-                                        ->whereNotIn(DB::raw('UPPER(TRIM(incident))'), $included);
-                                });
-                        });
-                    } elseif ($filters['exclude_state'] === 'excluded') {
-                        $query->whereIn(DB::raw('UPPER(TRIM(incident))'), array_keys($excluded));
-                        $query->whereNotIn(DB::raw('UPPER(TRIM(incident))'), $included);
-                    } elseif ($filters['exclude_state'] === 'not_excluded') {
-                        $query->whereNotIn(DB::raw('UPPER(TRIM(incident))'), array_keys($excluded));
-                        $query->whereNotIn(DB::raw('UPPER(TRIM(incident))'), $included);
-                    }
                     // The matrix already partitions every matching ticket by all
                     // detail dimensions. Sum those groups instead of scanning the
                     // external source a third time just for pagination COUNT(*).
                     $detailTotal = $this->detailGroupCount($groups, $filters, $rowByWorkzone, $regionByWorkzone, $rowGroups, $groupByBranch);
-                    $rawTickets = $this->coverage->readSource($query->select(['id_ticket', 'incident', 'jenis_tiket_2', 'workzone'])
-                        ->selectRaw("{$reportedDate} AS reported_day")->orderByDesc('id_ticket')->forPage($page, 25));
                     $checkedAt = Carbon::parse($snapshot['checked_at']);
                     [$manualLopRows, $manualLopTotal] = $this->manualLopCounts(
                         $user, $filters, $areas, $selectedAreas, $context['selectedBranches'], $branchesById,
@@ -369,6 +335,74 @@ class TicketExcludeMonitoringService
             'scopeLabel' => $user->hasRole(UserRole::SUPER_ADMIN) ? 'Seluruh wilayah' : $this->visibility->label($user),
             'scopeWarning' => $user->hasRole(UserRole::ADMIN) && $areas->isEmpty(),
         ];
+    }
+
+    private function detailQuery(
+        Builder $query,
+        array $filters,
+        array $rowByWorkzone,
+        array $regionByWorkzone,
+        array $rowGroups,
+        array $knownWorkzones,
+        bool $groupByBranch,
+        array $included,
+        array $excluded,
+        array $buckets,
+    ): Builder {
+        if ($filters['matrix_region'] !== '') {
+            $zones = array_keys(array_filter($rowByWorkzone, fn ($key, $zone) => $key === $filters['matrix_region']
+                || ($groupByBranch && ($regionByWorkzone[$zone] ?? '') === $filters['matrix_region']), ARRAY_FILTER_USE_BOTH));
+            if ($filters['matrix_region'] === 'unmapped' || ($groupByBranch && $filters['matrix_region'] === 'region:unmapped')) {
+                $query->where(fn (Builder $q) => $q->whereNull('workzone')
+                    ->orWhereNotIn(DB::raw('UPPER(TRIM(workzone))'), $knownWorkzones)
+                    ->orWhereIn(DB::raw('UPPER(TRIM(workzone))'), $zones));
+            } else {
+                $query->whereIn(DB::raw('UPPER(TRIM(workzone))'), $zones);
+            }
+        }
+        if ($filters['matrix_group'] !== '') {
+            if ($filters['matrix_group'] === self::UNMAPPED_GROUP) {
+                $query->where(fn (Builder $q) => $q->whereNull('workzone')
+                    ->orWhereNotIn(DB::raw('UPPER(TRIM(workzone))'), $knownWorkzones));
+            } else {
+                $groupZones = array_keys(array_filter(
+                    $rowByWorkzone,
+                    fn ($key) => ($rowGroups[$key] ?? null) === $filters['matrix_group'],
+                    ARRAY_FILTER_USE_BOTH,
+                ));
+                $query->whereIn(DB::raw('UPPER(TRIM(workzone))'), $groupZones);
+            }
+        }
+        if ($filters['detail_kind'] !== '') {
+            match ($filters['detail_kind']) {
+                'infracare' => $query->whereRaw('UPPER(TRIM(jenis_tiket_2)) = ?', ['INFRACARE']),
+                'preman' => $query->whereRaw('UPPER(TRIM(jenis_tiket_2)) = ?', ['PREMAN']),
+                'gamas' => $query->whereRaw('UPPER(TRIM(jenis_tiket_2)) LIKE ?', ['%GAMAS%']),
+                default => $query->whereRaw('1 = 0'),
+            };
+        }
+        if ($filters['reason'] !== '') {
+            $query->whereIn(DB::raw('UPPER(TRIM(incident))'), $buckets[$filters['reason']] ?? []);
+            $query->whereNotIn(DB::raw('UPPER(TRIM(incident))'), $included);
+        } elseif ($filters['exclude_state'] === 'included') {
+            $query->whereIn(DB::raw('UPPER(TRIM(incident))'), $included);
+        } elseif ($filters['exclude_state'] === 'mapping') {
+            $query->where(function (Builder $mapping) use ($included, $excluded) {
+                $mapping->whereIn(DB::raw('UPPER(TRIM(incident))'), $included)
+                    ->orWhere(function (Builder $excludedOnly) use ($excluded, $included) {
+                        $excludedOnly->whereIn(DB::raw('UPPER(TRIM(incident))'), $excluded)
+                            ->whereNotIn(DB::raw('UPPER(TRIM(incident))'), $included);
+                    });
+            });
+        } elseif ($filters['exclude_state'] === 'excluded') {
+            $query->whereIn(DB::raw('UPPER(TRIM(incident))'), $excluded);
+            $query->whereNotIn(DB::raw('UPPER(TRIM(incident))'), $included);
+        } elseif ($filters['exclude_state'] === 'not_excluded') {
+            $query->whereNotIn(DB::raw('UPPER(TRIM(incident))'), $excluded);
+            $query->whereNotIn(DB::raw('UPPER(TRIM(incident))'), $included);
+        }
+
+        return $query;
     }
 
     /** Build a bounded, idempotent source aggregate one primary-key range at a time. */

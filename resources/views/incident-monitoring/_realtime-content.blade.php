@@ -34,7 +34,7 @@
         @elseif ($sourceLoading)
             <div data-monitoring-source-loading role="status" class="rounded-md border border-blue-200 bg-blue-50 p-4 text-sm text-blue-800 dark:border-blue-800 dark:bg-blue-950/30 dark:text-blue-200">
                 <p class="font-semibold">Data tiket sedang disiapkan.</p>
-                <p class="mt-1">Agregasi berjalan bertahap di antrean. Halaman akan menampilkan hasil setelah proses selesai.</p>
+                <p class="mt-1">Ringkasan dihitung bertahap di antrean. Daftar tiket ditampilkan lebih dulu jika tersedia.</p>
             </div>
         @endif
 
@@ -89,7 +89,7 @@
     </header>
     @if ($sourceUnavailable)
         <p class="px-5 pb-5 text-sm text-ink-500 dark:text-ink-400">Detail belum tersedia karena sumber tiket belum dapat dimuat.</p>
-    @elseif ($sourceLoading)
+    @elseif ($sourceLoading && $tickets->isEmpty())
         <p role="status" class="px-5 pb-5 text-sm text-ink-500 dark:text-ink-400">Daftar tiket akan muncul setelah agregasi selesai.</p>
     @elseif ($tickets->isEmpty())
         <p role="status" class="px-5 pb-5 text-sm text-ink-500 dark:text-ink-400">Tidak ada tiket yang sesuai pilihan ini.</p>
@@ -143,6 +143,8 @@
                 </tbody>
             </table>
         </div>
-        <div class="border-t border-ink-100 p-4 dark:border-ink-800">{{ $tickets->links() }}</div>
+        @unless ($sourceLoading)
+            <div class="border-t border-ink-100 p-4 dark:border-ink-800">{{ $tickets->links() }}</div>
+        @endunless
     @endif
 </section>
