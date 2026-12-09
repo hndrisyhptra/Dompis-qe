@@ -408,6 +408,12 @@ class TicketExcludeMonitoringService
     /** Build a bounded, idempotent source aggregate one primary-key range at a time. */
     public function processSnapshotChunk(int $userId, array $input, string $snapshotKey, ?int $startId): ?int
     {
+        // Jobs queued by the old numeric-range algorithm must not mix their
+        // chunk keys with the row-based snapshot format.
+        if (str_contains($snapshotKey, 'incident:exclude-matrix:v1:')) {
+            return null;
+        }
+
         $currentSnapshot = Cache::get($snapshotKey);
         if (is_array($currentSnapshot) && ($currentSnapshot['fresh_until'] ?? 0) > now()->timestamp) {
             return null;
@@ -433,10 +439,10 @@ class TicketExcludeMonitoringService
             $bounds = $this->coverage->readSource(
                 DB::connection('mysql_dompis')->table('ticket')->selectRaw('MIN(id_ticket) AS min_id, MAX(id_ticket) AS max_id')
             )->first();
-            $minimum = (int) ($bounds->min_id ?? 0);
-            $maximum = (int) ($bounds->max_id ?? 0);
+            $minimum = $bounds->min_id !== null ? (int) $bounds->min_id : null;
+            $maximum = $bounds->max_id !== null ? (int) $bounds->max_id : null;
             $chunkSize = max(1000, min(50000, (int) config('incident-monitoring.chunk_size', 10000)));
-            if ($minimum === 0 || $maximum < $minimum) {
+            if ($minimum === null || $maximum === null || $maximum < $minimum) {
                 $this->completeSnapshot($snapshotKey, collect(), now('Asia/Jakarta')->toIso8601String());
 
                 return null;
@@ -444,7 +450,7 @@ class TicketExcludeMonitoringService
             $state = [
                 'status' => 'running', 'min_id' => $minimum, 'max_id' => $maximum,
                 'chunk_size' => $chunkSize, 'next_id' => $minimum, 'completed_chunks' => 0,
-                'total_chunks' => (int) ceil(($maximum - $minimum + 1) / $chunkSize),
+                'chunk_starts' => [],
                 'run_id' => $state['run_id'],
             ];
         }
@@ -453,44 +459,59 @@ class TicketExcludeMonitoringService
         $maximum = (int) $state['max_id'];
         $chunkSize = (int) $state['chunk_size'];
         $start = $startId ?? (int) ($state['next_id'] ?? $minimum);
-        $end = min($start + $chunkSize - 1, $maximum);
-        $chunkKey = $snapshotKey.':chunk:'.$state['run_id'].':'.$start;
-        $chunkRows = Cache::get($chunkKey);
+        $ids = $this->coverage->readSource(
+            DB::connection('mysql_dompis')->table('ticket')
+                ->where('id_ticket', '>=', $start)
+                ->where('id_ticket', '<=', $maximum)
+                ->orderBy('id_ticket')
+                ->limit($chunkSize)
+                ->select('id_ticket')
+        );
+        $end = $ids->last()?->id_ticket !== null ? (int) $ids->last()->id_ticket : null;
+        $chunkStarts = $state['chunk_starts'] ?? [];
 
-        if (! is_array($chunkRows)) {
-            $query = (clone $base)->whereBetween('id_ticket', [$start, $end])
-                ->select('jenis_tiket_2')
-                ->selectRaw('UPPER(TRIM(workzone)) AS normalized_workzone')
-                ->selectRaw('UPPER(TRIM(incident)) AS normalized_incident')
-                ->selectRaw('COUNT(*) AS total')
-                ->groupBy('normalized_workzone', 'normalized_incident', 'jenis_tiket_2');
-            $chunkRows = [];
-            foreach ($this->coverage->readSource($query) as $row) {
-                $bucket = $bucketByIncident[$row->normalized_incident] ?? 'not_excluded';
-                $key = json_encode([
-                    $row->normalized_workzone, $row->jenis_tiket_2, $bucket,
-                ], JSON_UNESCAPED_UNICODE | JSON_INVALID_UTF8_SUBSTITUTE);
-                if (! isset($chunkRows[$key])) {
-                    $chunkRows[$key] = [
-                        'jenis_tiket_2' => $row->jenis_tiket_2,
-                        'normalized_workzone' => $row->normalized_workzone,
-                        'exclude_bucket' => $bucket,
-                        'total' => 0,
-                    ];
+        if ($end !== null) {
+            $chunkKey = $snapshotKey.':chunk:'.$state['run_id'].':'.$start;
+            $chunkRows = Cache::get($chunkKey);
+            if (! is_array($chunkRows)) {
+                $query = (clone $base)->whereBetween('id_ticket', [$start, $end])
+                    ->select('jenis_tiket_2')
+                    ->selectRaw('UPPER(TRIM(workzone)) AS normalized_workzone')
+                    ->selectRaw('UPPER(TRIM(incident)) AS normalized_incident')
+                    ->selectRaw('COUNT(*) AS total')
+                    ->groupBy('normalized_workzone', 'normalized_incident', 'jenis_tiket_2');
+                $chunkRows = [];
+                foreach ($this->coverage->readSource($query) as $row) {
+                    $bucket = $bucketByIncident[$row->normalized_incident] ?? 'not_excluded';
+                    $key = json_encode([
+                        $row->normalized_workzone, $row->jenis_tiket_2, $bucket,
+                    ], JSON_UNESCAPED_UNICODE | JSON_INVALID_UTF8_SUBSTITUTE);
+                    if (! isset($chunkRows[$key])) {
+                        $chunkRows[$key] = [
+                            'jenis_tiket_2' => $row->jenis_tiket_2,
+                            'normalized_workzone' => $row->normalized_workzone,
+                            'exclude_bucket' => $bucket,
+                            'total' => 0,
+                        ];
+                    }
+                    $chunkRows[$key]['total'] += (int) $row->total;
                 }
-                $chunkRows[$key]['total'] += (int) $row->total;
+                $chunkRows = array_values($chunkRows);
+                Cache::put($chunkKey, $chunkRows, 21600);
             }
-            $chunkRows = array_values($chunkRows);
-            Cache::put($chunkKey, $chunkRows, 21600);
+            if (! in_array($start, $chunkStarts, true)) {
+                $chunkStarts[] = $start;
+            }
         }
 
-        $next = $end < $maximum ? $end + 1 : null;
+        $next = $end !== null && $end < $maximum ? $end + 1 : null;
         $state = [
             ...$state,
             'status' => 'running',
-            'start_id' => $next ?? $start,
+            'start_id' => $start,
             'next_id' => $next,
-            'completed_chunks' => (int) floor(($end - $minimum) / $chunkSize) + 1,
+            'chunk_starts' => $chunkStarts,
+            'completed_chunks' => count($chunkStarts),
             'updated_at' => now()->timestamp,
         ];
         Cache::put($stateKey, $state, 21600);
@@ -500,7 +521,7 @@ class TicketExcludeMonitoringService
         }
 
         $aggregated = [];
-        for ($chunkStart = $minimum; $chunkStart <= $maximum; $chunkStart += $chunkSize) {
+        foreach ($chunkStarts as $chunkStart) {
             $rows = Cache::get($snapshotKey.':chunk:'.$state['run_id'].':'.$chunkStart);
             if (! is_array($rows)) {
                 throw new RuntimeException('Potongan agregasi monitoring belum tersedia; proses dapat dicoba ulang.');
@@ -532,7 +553,7 @@ class TicketExcludeMonitoringService
         }
         unset($incidents);
 
-        return 'incident:exclude-matrix:v1:'.hash('sha256', serialize([
+        return 'incident:exclude-matrix:v2:'.hash('sha256', serialize([
             (int) $user->getKey(), $query->getConnection()->getName(),
             $query->getConnection()->getDatabaseName(), $query->getConnection()->getConfig('host'),
             $query->getConnection()->getConfig('port'), $query->toSql(), $query->getBindings(),
@@ -606,9 +627,11 @@ class TicketExcludeMonitoringService
                 return $this->publicSnapshotProgress($state);
             }
             $resumeFailed = ($state['status'] ?? '') === 'failed';
-            $resumeAt = ($resumeFailed || isset($state['next_id'])) && isset($state['next_id'])
-                ? (int) $state['next_id'] : null;
-            $resumeRun = $resumeFailed || (isset($state['run_id']) && isset($state['next_id']));
+            $resumeAt = isset($state['next_id'])
+                ? (int) $state['next_id']
+                : (($resumeFailed || ($state['status'] ?? '') === 'running') && isset($state['start_id'])
+                    ? (int) $state['start_id'] : null);
+            $resumeRun = $resumeFailed || (isset($state['run_id']) && (isset($state['next_id']) || isset($state['start_id'])));
             if (! $resumeRun) {
                 $state = [
                     'run_id' => bin2hex(random_bytes(12)),

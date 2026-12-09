@@ -2340,7 +2340,9 @@ window.monitoringAutoRefresh = (endpoint, initialRevision, initialUpdatedAt) => 
                 const total = Number(progress.total_chunks || 0);
                 this.setMonitoringRefreshMessage(total > 0
                     ? `Menyiapkan data tiket · ${completed.toLocaleString("id-ID")} dari ${total.toLocaleString("id-ID")} bagian selesai.`
-                    : "Menyiapkan data tiket di antrean…");
+                    : completed > 0
+                        ? `Menyiapkan data tiket · ${completed.toLocaleString("id-ID")} bagian selesai.`
+                        : "Menyiapkan data tiket di antrean…");
                 return;
             }
             if (data.sourceRefreshing) {

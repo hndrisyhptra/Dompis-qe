@@ -13,7 +13,7 @@ return [
     // mengubah fingerprint query sehingga langsung memakai snapshot baru.
     'aggregate_cache_seconds' => (int) env('INCIDENT_MONITORING_CACHE_SECONDS', 20),
 
-    // Rentang primary key per job antrean untuk agregasi Monitoring Exclude.
+    // Jumlah ID tiket nyata per job antrean untuk agregasi Monitoring Exclude.
     'chunk_size' => (int) env('INCIDENT_MONITORING_CHUNK_SIZE', 10000),
 
     // Snapshot agregat penuh disimpan lebih lama daripada interval segarnya.
