@@ -11,6 +11,7 @@ trait InteractsWithIncidentTickets
     {
         config()->set('database.connections.mysql_dompis', [
             'driver' => 'sqlite', 'database' => ':memory:', 'prefix' => '', 'foreign_key_constraints' => false,
+            'ticket_table' => 'ticket',
         ]);
         DB::purge('mysql_dompis');
         $connection = DB::connection('mysql_dompis');

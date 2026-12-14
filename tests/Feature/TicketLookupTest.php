@@ -32,6 +32,7 @@ class TicketLookupTest extends TestCase
             'database' => $this->externalDb,
             'prefix' => '',
             'foreign_key_constraints' => false,
+            'ticket_table' => 'ticket',
         ]);
         DB::purge('mysql_dompis');
 

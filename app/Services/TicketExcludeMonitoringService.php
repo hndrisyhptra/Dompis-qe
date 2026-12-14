@@ -11,6 +11,7 @@ use App\Models\QeLop;
 use App\Models\ServiceArea;
 use App\Models\User;
 use App\Support\TicketReportedDate;
+use App\Support\TicketSource;
 use Illuminate\Database\Query\Builder;
 use Illuminate\Pagination\LengthAwarePaginator;
 use Illuminate\Support\Carbon;
@@ -437,7 +438,7 @@ class TicketExcludeMonitoringService
 
         if (! isset($state['min_id'], $state['max_id'])) {
             $bounds = $this->coverage->readSource(
-                DB::connection('mysql_dompis')->table('ticket')->selectRaw('MIN(id_ticket) AS min_id, MAX(id_ticket) AS max_id')
+                TicketSource::query()->selectRaw('MIN(id_ticket) AS min_id, MAX(id_ticket) AS max_id')
             )->first();
             $minimum = $bounds->min_id !== null ? (int) $bounds->min_id : null;
             $maximum = $bounds->max_id !== null ? (int) $bounds->max_id : null;
@@ -460,7 +461,7 @@ class TicketExcludeMonitoringService
         $chunkSize = (int) $state['chunk_size'];
         $start = $startId ?? (int) ($state['next_id'] ?? $minimum);
         $ids = $this->coverage->readSource(
-            DB::connection('mysql_dompis')->table('ticket')
+            TicketSource::query()
                 ->where('id_ticket', '>=', $start)
                 ->where('id_ticket', '<=', $maximum)
                 ->orderBy('id_ticket')

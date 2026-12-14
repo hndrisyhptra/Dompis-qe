@@ -82,6 +82,7 @@ return [
             'prefix_indexes' => true,
             'search_path' => env('TICKET_DB_SCHEMA', 'public'),
             'sslmode' => env('TICKET_DB_SSLMODE', 'require'),
+            'ticket_table' => env('TICKET_DB_TABLE', 'tickets'),
         ],
 
         'mariadb' => [

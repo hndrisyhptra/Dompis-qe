@@ -3,6 +3,7 @@
 namespace App\Console\Commands;
 
 use App\Support\TicketReportedDate;
+use App\Support\TicketSource;
 use Illuminate\Console\Command;
 use Illuminate\Support\Facades\DB;
 use Throwable;
@@ -39,7 +40,7 @@ class AuditMenuPerformance extends Command
                 }
             }
 
-            $query = $source->table('ticket')->select('id_ticket')->whereRaw("TRIM(incident) <> ''")
+            $query = TicketSource::query()->select('id_ticket')->whereRaw("TRIM(incident) <> ''")
                 ->whereRaw("(UPPER(TRIM(jenis_tiket_2)) IN ('PREMAN', 'INFRACARE') OR UPPER(TRIM(jenis_tiket_2)) LIKE '%GAMAS%')")
                 ->orderByDesc('id_ticket')->limit(25);
             TicketReportedDate::applyRange($query, $source->getDriverName(), TicketReportedDate::floor(), now('Asia/Jakarta')->toDateString());

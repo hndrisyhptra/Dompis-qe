@@ -10,6 +10,7 @@ use App\Models\QeLop;
 use App\Models\ServiceArea;
 use App\Models\User;
 use App\Support\TicketReportedDate;
+use App\Support\TicketSource;
 use Generator;
 use Illuminate\Database\MySqlConnection;
 use Illuminate\Database\Query\Builder;
@@ -273,7 +274,7 @@ class TicketCoverageService
     {
         $source = DB::connection('mysql_dompis');
         $driver = $source->getDriverName();
-        $query = $source->table('ticket')->whereRaw("TRIM(incident) <> ''");
+        $query = TicketSource::query()->whereRaw("TRIM(incident) <> ''");
         $this->applyTicketKindFilter($query, $filters['kind']);
         $allowed = $areas->map(fn (ServiceArea $area) => $this->normalize($area->workzone))->flip();
         if (! empty($filters['sto_filter'])) {
@@ -502,7 +503,7 @@ class TicketCoverageService
         abort_if($normalized->isEmpty(), 422, 'Masukkan minimal satu nomor incident.');
 
         $result = ['eligible' => [], 'already_excluded' => [], 'has_lop' => [], 'not_found' => [], 'out_of_scope' => []];
-        $tickets = DB::connection('mysql_dompis')->table('ticket')
+        $tickets = TicketSource::query()
             ->whereIn(DB::raw('UPPER(TRIM(incident))'), $normalized->all())
             ->get(['incident', 'workzone', 'jenis_tiket_2', 'reported_date'])
             ->groupBy(fn ($ticket) => $this->normalize($ticket->incident));
@@ -599,7 +600,7 @@ class TicketCoverageService
             abort(403, 'Akun Anda belum memiliki akses STO untuk tiket ini.');
         }
 
-        $workzones = DB::connection('mysql_dompis')->table('ticket')
+        $workzones = TicketSource::query()
             ->whereRaw('UPPER(TRIM(incident)) = ?', [$this->normalize($incident)])
             ->pluck('workzone');
 

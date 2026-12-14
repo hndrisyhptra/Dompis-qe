@@ -3,6 +3,7 @@
 namespace App\Services;
 
 use App\Support\TicketReportedDate;
+use App\Support\TicketSource;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Support\Facades\DB;
 use Throwable;
@@ -43,7 +44,7 @@ class IncidentReportedDateService
             foreach ($incidents->chunk(500) as $chunk) {
                 // Normalisasi di sisi sumber menjaga pencarian konsisten pada
                 // PostgreSQL yang membandingkan teks secara case-sensitive.
-                $rows = $source->table('ticket')
+                $rows = TicketSource::query()
                     ->whereIn(DB::raw('UPPER(TRIM(incident))'), $chunk->all())
                     ->get(['incident', 'reported_date']);
 

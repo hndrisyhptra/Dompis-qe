@@ -5,12 +5,13 @@ namespace App\Services;
 use App\Enums\LopSegment;
 use App\Models\ServiceArea;
 use App\Models\TicketSegmentMap;
+use App\Support\TicketSource;
 use Illuminate\Support\Facades\DB;
 use Throwable;
 
 /**
  * Menarik data tiket dari DB operasional eksternal (koneksi read-only
- * `mysql_dompis`, tabel `ticket`) untuk auto-fill form Input LOP Baru.
+ * `mysql_dompis`, tabel sumber yang dikonfigurasi) untuk auto-fill Input LOP.
  *
  * Hanya membaca. Tidak pernah menulis ke koneksi eksternal.
  */
@@ -24,7 +25,7 @@ class TicketLookupService
         $results = array_fill_keys($incidents, ['found' => false]);
         try {
             foreach (array_chunk($incidents, 500) as $chunk) {
-                $tickets = DB::connection('mysql_dompis')->table('ticket')
+                $tickets = TicketSource::query()
                     ->whereIn(DB::raw('UPPER(TRIM(incident))'), $chunk)->get(['incident', 'jenis_tiket_2']);
                 foreach ($tickets as $ticket) {
                     $results[mb_strtoupper(trim($ticket->incident))] = [
@@ -65,8 +66,7 @@ class TicketLookupService
         }
 
         try {
-            $ticket = DB::connection('mysql_dompis')
-                ->table('ticket')
+            $ticket = TicketSource::query()
                 ->whereRaw('UPPER(TRIM(incident)) = ?', [$incident])
                 ->first();
         } catch (Throwable $e) {
