@@ -2310,6 +2310,16 @@ window.monitoringAutoRefresh = (endpoint, initialRevision, initialUpdatedAt) => 
         this.monitoringRefreshMessage = `Pembaruan otomatis setiap 30 detik · terakhir diperbarui ${time} WIB`;
     },
 
+    setMonitoringDownloadDisabled(disabled) {
+        const disabledButton = this.$root.querySelector("[data-ticket-download-disabled]");
+        const downloadOptions = this.$root.querySelector("[data-ticket-download-options]");
+        if (!disabledButton || !downloadOptions) return;
+
+        disabledButton.hidden = !disabled;
+        downloadOptions.hidden = disabled;
+        if (disabled) downloadOptions.open = false;
+    },
+
     async refreshMonitoring(manual = false) {
         if (this.monitoringRefreshing || document.hidden) return;
         if (!manual && Date.now() < this.monitoringRetryAfter) return;
@@ -2334,6 +2344,7 @@ window.monitoringAutoRefresh = (endpoint, initialRevision, initialUpdatedAt) => 
             });
             if (!response.ok) throw new Error(`Refresh gagal (${response.status}).`);
             const data = await response.json();
+            this.setMonitoringDownloadDisabled(data.sourceUnavailable || data.sourceLoading);
             if (data.sourceLoading) {
                 const progress = data.sourceProgress || {};
                 const completed = Number(progress.completed_chunks || 0);
