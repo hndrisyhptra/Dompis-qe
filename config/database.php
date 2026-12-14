@@ -83,6 +83,13 @@ return [
             'search_path' => env('TICKET_DB_SCHEMA', 'public'),
             'sslmode' => env('TICKET_DB_SSLMODE', 'require'),
             'ticket_table' => env('TICKET_DB_TABLE', 'tickets'),
+            'ticket_columns' => [
+                'id' => env('TICKET_DB_ID_COLUMN', 'id'),
+                'incident' => env('TICKET_DB_INCIDENT_COLUMN', 'incident'),
+                'type' => env('TICKET_DB_TYPE_COLUMN', 'jenis_tiket_2'),
+                'workzone' => env('TICKET_DB_WORKZONE_COLUMN', 'source_workzone'),
+                'reported_date' => env('TICKET_DB_REPORTED_DATE_COLUMN', 'reported_at'),
+            ],
         ],
 
         'mariadb' => [

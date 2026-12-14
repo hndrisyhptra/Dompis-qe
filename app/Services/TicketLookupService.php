@@ -26,7 +26,8 @@ class TicketLookupService
         try {
             foreach (array_chunk($incidents, 500) as $chunk) {
                 $tickets = TicketSource::query()
-                    ->whereIn(DB::raw('UPPER(TRIM(incident))'), $chunk)->get(['incident', 'jenis_tiket_2']);
+                    ->whereIn(DB::raw('UPPER(TRIM('.TicketSource::rawColumn('incident').'))'), $chunk)
+                    ->get(['incident', TicketSource::column('type').' as jenis_tiket_2']);
                 foreach ($tickets as $ticket) {
                     $results[mb_strtoupper(trim($ticket->incident))] = [
                         'found' => true,
@@ -67,7 +68,7 @@ class TicketLookupService
 
         try {
             $ticket = TicketSource::query()
-                ->whereRaw('UPPER(TRIM(incident)) = ?', [$incident])
+                ->whereRaw('UPPER(TRIM('.TicketSource::rawColumn('incident').')) = ?', [$incident])
                 ->first();
         } catch (Throwable $e) {
             report($e);
@@ -82,6 +83,10 @@ class TicketLookupService
         if ($ticket === null) {
             return ['found' => false];
         }
+
+        $ticket->workzone = $ticket->{TicketSource::column('workzone')} ?? null;
+        $ticket->jenis_tiket_2 = $ticket->{TicketSource::column('type')} ?? null;
+        $ticket->reported_date = $ticket->{TicketSource::column('reported_date')} ?? null;
 
         $warnings = [];
 

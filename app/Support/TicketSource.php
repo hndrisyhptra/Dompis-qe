@@ -8,14 +8,60 @@ use InvalidArgumentException;
 
 class TicketSource
 {
+    private const DEFAULT_COLUMNS = [
+        'id' => 'id_ticket',
+        'incident' => 'incident',
+        'type' => 'jenis_tiket_2',
+        'workzone' => 'workzone',
+        'reported_date' => 'reported_date',
+    ];
+
+    private const CANONICAL_ALIASES = [
+        'id' => 'id_ticket',
+        'incident' => 'incident',
+        'type' => 'jenis_tiket_2',
+        'workzone' => 'workzone',
+        'reported_date' => 'reported_date',
+    ];
+
     /** Return a query builder for the configured, read-only source table. */
     public static function query(): Builder
     {
-        $table = (string) config('database.connections.mysql_dompis.ticket_table', 'tickets');
-        if (! preg_match('/\A[a-zA-Z_][a-zA-Z0-9_]*\z/', $table)) {
-            throw new InvalidArgumentException('Nama tabel sumber ticket tidak valid.');
+        return DB::connection('mysql_dompis')->table(self::identifier(
+            (string) config('database.connections.mysql_dompis.ticket_table', 'tickets'),
+            'tabel',
+        ));
+    }
+
+    public static function column(string $name): string
+    {
+        if (! array_key_exists($name, self::DEFAULT_COLUMNS)) {
+            throw new InvalidArgumentException('Kolom sumber ticket tidak dikenal.');
         }
 
-        return DB::connection('mysql_dompis')->table($table);
+        $column = config('database.connections.mysql_dompis.ticket_columns.'.$name, self::DEFAULT_COLUMNS[$name]);
+
+        return self::identifier((string) $column, 'kolom');
+    }
+
+    /** A grammar-quoted source column for use in a fixed raw SQL expression. */
+    public static function rawColumn(string $name): string
+    {
+        return DB::connection('mysql_dompis')->getQueryGrammar()->wrap(self::column($name));
+    }
+
+    /** Canonical aliases let application code consume the same row shape across source schemas. */
+    public static function canonicalSelect(array $names): array
+    {
+        return array_map(fn (string $name): string => self::column($name).' as '.self::CANONICAL_ALIASES[$name], $names);
+    }
+
+    private static function identifier(string $value, string $kind): string
+    {
+        if (! preg_match('/\A[a-zA-Z_][a-zA-Z0-9_]*\z/', $value)) {
+            throw new InvalidArgumentException("Nama {$kind} sumber ticket tidak valid.");
+        }
+
+        return $value;
     }
 }

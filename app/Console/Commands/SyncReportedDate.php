@@ -7,7 +7,7 @@ use App\Services\IncidentReportedDateService;
 use Illuminate\Console\Command;
 
 /**
- * Backfill dan penyegaran kolom qe_lops.reported_date dari ticket.reported_date.
+ * Backfill dan penyegaran qe_lops.reported_date dari sumber ticket terkonfigurasi.
  *
  * Dibutuhkan setelah migrasi kolom, dan bisa diulang kapan pun sumber tiket
  * baru pulih atau laporan LOP dicatat dalam keadaan database tiket tidak tersedia.

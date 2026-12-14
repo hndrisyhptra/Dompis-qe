@@ -31,19 +31,22 @@ class AuditMenuPerformance extends Command
             }
 
             $source = DB::connection('mysql_dompis');
-            $indexes = $source->getSchemaBuilder()->getIndexes('ticket');
+            $indexes = $source->getSchemaBuilder()->getIndexes((string) config('database.connections.mysql_dompis.ticket_table', 'tickets'));
             $this->line('Sumber ticket: '.count($indexes).' indeks');
             $this->table(['Indeks', 'Kolom'], array_map(fn ($index) => [$index['name'], implode(', ', $index['columns'])], $indexes));
-            foreach (['id_ticket', 'incident'] as $column) {
+            foreach ([TicketSource::column('id'), TicketSource::column('incident')] as $column) {
                 if (! collect($indexes)->contains(fn ($index) => ($index['columns'][0] ?? null) === $column)) {
                     $this->warn('Belum ada indeks dengan kolom awal '.$column.'. Tinjau dengan pengelola database sumber sebelum menambah indeks.');
                 }
             }
 
-            $query = TicketSource::query()->select('id_ticket')->whereRaw("TRIM(incident) <> ''")
-                ->whereRaw("(UPPER(TRIM(jenis_tiket_2)) IN ('PREMAN', 'INFRACARE') OR UPPER(TRIM(jenis_tiket_2)) LIKE '%GAMAS%')")
-                ->orderByDesc('id_ticket')->limit(25);
-            TicketReportedDate::applyRange($query, $source->getDriverName(), TicketReportedDate::floor(), now('Asia/Jakarta')->toDateString());
+            $query = TicketSource::query()->select(TicketSource::column('id'))->whereRaw('TRIM('.TicketSource::rawColumn('incident').") <> ''")
+                ->whereRaw('(UPPER(TRIM('.TicketSource::rawColumn('type').")) IN ('PREMAN', 'INFRACARE') OR UPPER(TRIM(".TicketSource::rawColumn('type').")) LIKE '%GAMAS%')")
+                ->orderByDesc(TicketSource::column('id'))->limit(25);
+            TicketReportedDate::applyRange(
+                $query, $source->getDriverName(), TicketReportedDate::floor(), now('Asia/Jakarta')->toDateString(),
+                TicketSource::rawColumn('reported_date'),
+            );
             if (in_array($source->getDriverName(), ['mysql', 'mariadb'], true)) {
                 $plan = $source->select('EXPLAIN '.$query->toSql(), $query->getBindings());
                 $this->table(['Tabel', 'Akses', 'Indeks dipakai', 'Estimasi baris', 'Catatan'], array_map(fn ($row) => [

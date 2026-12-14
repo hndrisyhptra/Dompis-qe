@@ -6,9 +6,9 @@ use DateTimeImmutable;
 use Illuminate\Database\Query\Builder;
 
 /**
- * Sumber canonical tanggal laporan incident: kolom varchar `ticket.reported_date`
- * pada koneksi read-only sumber ticket. Bukan `reported_date_dt` (nilainya bisa
- * berbeda waktu), bukan `created_at`, dan bukan tanggal pembuatan LOP.
+ * Sumber canonical tanggal laporan incident: kolom reported date yang
+ * dipetakan pada koneksi read-only sumber ticket. Bukan kolom waktu status,
+ * bukan `created_at`, dan bukan tanggal pembuatan LOP.
  *
  * Nilai di lapangan campuran: ISO (YYYY-MM-DD, sering disertai waktu) dan
  * hari-dulu DD/MM/YYYY. Tanggal kosong atau tidak terbaca tetap tampil bila
@@ -29,13 +29,13 @@ class TicketReportedDate
     }
 
     /** Ekspresi SQL yang menghasilkan DATE dari reported_date campuran. */
-    public static function expression(string $driver): string
+    public static function expression(string $driver, string $column = 'reported_date'): string
     {
         if ($driver === 'pgsql') {
-            return self::postgresExpression();
+            return self::postgresExpression($column);
         }
 
-        $value = 'TRIM(reported_date)';
+        $value = "TRIM({$column})";
         if ($driver === 'sqlite') {
             $rest = "SUBSTR({$value}, INSTR({$value}, '/') + 1)";
             $day = "SUBSTR({$value}, 1, INSTR({$value}, '/') - 1)";
@@ -50,9 +50,9 @@ class TicketReportedDate
     }
 
     /** Parse date/timestamp or legacy DD/MM/YYYY text on PostgreSQL. */
-    private static function postgresExpression(): string
+    private static function postgresExpression(string $column): string
     {
-        $value = 'BTRIM(CAST(reported_date AS TEXT))';
+        $value = "BTRIM(CAST({$column} AS TEXT))";
         $slash = "POSITION('/' IN {$value}) > 0";
         $day = "SPLIT_PART({$value}, '/', 1)";
         $month = "SPLIT_PART({$value}, '/', 2)";
@@ -88,9 +88,9 @@ class TicketReportedDate
      * Mengembalikan ekspresi tanggal yang dipakai untuk pemanggil yang juga
      * perlu membacanya (misalnya saat menampilkan kolom reported_day).
      */
-    public static function applyRange(Builder $query, string $driver, string $from, string $to): string
+    public static function applyRange(Builder $query, string $driver, string $from, string $to, string $column = 'reported_date'): string
     {
-        $reportedDate = self::expression($driver);
+        $reportedDate = self::expression($driver, $column);
 
         if ($from !== '') {
             $query->whereRaw("{$reportedDate} >= ?", [$from]);

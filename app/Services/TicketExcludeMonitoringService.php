@@ -162,9 +162,9 @@ class TicketExcludeMonitoringService
         if (! $restricted || $selectedAreas->isNotEmpty()) {
             try {
                 [$base, $reportedDate] = $this->coverage->sourceQuery($filters, $selectedAreas, $restricted);
-                $groupQuery = (clone $base)->select('jenis_tiket_2')
-                    ->selectRaw('UPPER(TRIM(workzone)) AS normalized_workzone')
-                    ->selectRaw('UPPER(TRIM(incident)) AS normalized_incident')
+                $groupQuery = (clone $base)->select(TicketSource::column('type').' as jenis_tiket_2')
+                    ->selectRaw('UPPER(TRIM('.TicketSource::rawColumn('workzone').')) AS normalized_workzone')
+                    ->selectRaw('UPPER(TRIM('.TicketSource::rawColumn('incident').')) AS normalized_incident')
                     ->selectRaw('COUNT(*) AS total')
                     ->groupBy('normalized_workzone', 'normalized_incident', 'jenis_tiket_2');
                 $snapshotKey = $this->matrixSnapshotKey($user, $groupQuery, $included, $buckets);
@@ -195,9 +195,9 @@ class TicketExcludeMonitoringService
                 // The primary-key ordered page is small and can be shown while
                 // the full matrix aggregate is still being built in the queue.
                 $rawTickets = $this->coverage->readSource($detailQuery
-                    ->select(['id_ticket', 'incident', 'jenis_tiket_2', 'workzone'])
+                    ->select(TicketSource::canonicalSelect(['id', 'incident', 'type', 'workzone']))
                     ->selectRaw("{$reportedDate} AS reported_day")
-                    ->orderByDesc('id_ticket')->forPage($page, 25));
+                    ->orderByDesc(TicketSource::column('id'))->forPage($page, 25));
                 if ($hasSnapshot) {
                     $groups = $snapshot['rows'];
                 } else {
@@ -354,64 +354,65 @@ class TicketExcludeMonitoringService
             $zones = array_keys(array_filter($rowByWorkzone, fn ($key, $zone) => $key === $filters['matrix_region']
                 || ($groupByBranch && ($regionByWorkzone[$zone] ?? '') === $filters['matrix_region']), ARRAY_FILTER_USE_BOTH));
             if ($filters['matrix_region'] === 'unmapped' || ($groupByBranch && $filters['matrix_region'] === 'region:unmapped')) {
-                $query->where(fn (Builder $q) => $q->whereNull('workzone')
-                    ->orWhereNotIn(DB::raw('UPPER(TRIM(workzone))'), $knownWorkzones)
-                    ->orWhereIn(DB::raw('UPPER(TRIM(workzone))'), $zones));
+                $query->where(fn (Builder $q) => $q->whereNull(TicketSource::column('workzone'))
+                    ->orWhereNotIn(DB::raw('UPPER(TRIM('.TicketSource::rawColumn('workzone').'))'), $knownWorkzones)
+                    ->orWhereIn(DB::raw('UPPER(TRIM('.TicketSource::rawColumn('workzone').'))'), $zones));
             } else {
-                $query->whereIn(DB::raw('UPPER(TRIM(workzone))'), $zones);
+                $query->whereIn(DB::raw('UPPER(TRIM('.TicketSource::rawColumn('workzone').'))'), $zones);
             }
         }
         if ($filters['matrix_group'] !== '') {
             if ($filters['matrix_group'] === self::UNMAPPED_GROUP) {
-                $query->where(fn (Builder $q) => $q->whereNull('workzone')
-                    ->orWhereNotIn(DB::raw('UPPER(TRIM(workzone))'), $knownWorkzones));
+                $query->where(fn (Builder $q) => $q->whereNull(TicketSource::column('workzone'))
+                    ->orWhereNotIn(DB::raw('UPPER(TRIM('.TicketSource::rawColumn('workzone').'))'), $knownWorkzones));
             } else {
                 $groupZones = array_keys(array_filter(
                     $rowByWorkzone,
                     fn ($key) => ($rowGroups[$key] ?? null) === $filters['matrix_group'],
                     ARRAY_FILTER_USE_BOTH,
                 ));
-                $query->whereIn(DB::raw('UPPER(TRIM(workzone))'), $groupZones);
+                $query->whereIn(DB::raw('UPPER(TRIM('.TicketSource::rawColumn('workzone').'))'), $groupZones);
             }
         }
         if ($filters['detail_kind'] !== '') {
             match ($filters['detail_kind']) {
-                'infracare' => $query->whereRaw('UPPER(TRIM(jenis_tiket_2)) = ?', ['INFRACARE']),
-                'preman' => $query->whereRaw('UPPER(TRIM(jenis_tiket_2)) = ?', ['PREMAN']),
-                'gamas' => $query->whereRaw('UPPER(TRIM(jenis_tiket_2)) LIKE ?', ['%GAMAS%']),
+                'infracare' => $query->whereRaw('UPPER(TRIM('.TicketSource::rawColumn('type').')) = ?', ['INFRACARE']),
+                'preman' => $query->whereRaw('UPPER(TRIM('.TicketSource::rawColumn('type').')) = ?', ['PREMAN']),
+                'gamas' => $query->whereRaw('UPPER(TRIM('.TicketSource::rawColumn('type').')) LIKE ?', ['%GAMAS%']),
                 default => $query->whereRaw('1 = 0'),
             };
         }
         if ($filters['reason'] !== '') {
-            $query->whereIn(DB::raw('UPPER(TRIM(incident))'), $buckets[$filters['reason']] ?? []);
-            $query->whereNotIn(DB::raw('UPPER(TRIM(incident))'), $included);
+            $query->whereIn(DB::raw('UPPER(TRIM('.TicketSource::rawColumn('incident').'))'), $buckets[$filters['reason']] ?? []);
+            $query->whereNotIn(DB::raw('UPPER(TRIM('.TicketSource::rawColumn('incident').'))'), $included);
         } elseif ($filters['exclude_state'] === 'included') {
-            $query->whereIn(DB::raw('UPPER(TRIM(incident))'), $included);
+            $query->whereIn(DB::raw('UPPER(TRIM('.TicketSource::rawColumn('incident').'))'), $included);
         } elseif ($filters['exclude_state'] === 'mapping') {
             $query->where(function (Builder $mapping) use ($included, $excluded) {
-                $mapping->whereIn(DB::raw('UPPER(TRIM(incident))'), $included)
+                $mapping->whereIn(DB::raw('UPPER(TRIM('.TicketSource::rawColumn('incident').'))'), $included)
                     ->orWhere(function (Builder $excludedOnly) use ($excluded, $included) {
-                        $excludedOnly->whereIn(DB::raw('UPPER(TRIM(incident))'), $excluded)
-                            ->whereNotIn(DB::raw('UPPER(TRIM(incident))'), $included);
+                        $excludedOnly->whereIn(DB::raw('UPPER(TRIM('.TicketSource::rawColumn('incident').'))'), $excluded)
+                            ->whereNotIn(DB::raw('UPPER(TRIM('.TicketSource::rawColumn('incident').'))'), $included);
                     });
             });
         } elseif ($filters['exclude_state'] === 'excluded') {
-            $query->whereIn(DB::raw('UPPER(TRIM(incident))'), $excluded);
-            $query->whereNotIn(DB::raw('UPPER(TRIM(incident))'), $included);
+            $query->whereIn(DB::raw('UPPER(TRIM('.TicketSource::rawColumn('incident').'))'), $excluded);
+            $query->whereNotIn(DB::raw('UPPER(TRIM('.TicketSource::rawColumn('incident').'))'), $included);
         } elseif ($filters['exclude_state'] === 'not_excluded') {
-            $query->whereNotIn(DB::raw('UPPER(TRIM(incident))'), $excluded);
-            $query->whereNotIn(DB::raw('UPPER(TRIM(incident))'), $included);
+            $query->whereNotIn(DB::raw('UPPER(TRIM('.TicketSource::rawColumn('incident').'))'), $excluded);
+            $query->whereNotIn(DB::raw('UPPER(TRIM('.TicketSource::rawColumn('incident').'))'), $included);
         }
 
         return $query;
     }
 
-    /** Build a bounded, idempotent source aggregate one primary-key range at a time. */
-    public function processSnapshotChunk(int $userId, array $input, string $snapshotKey, ?int $startId): ?int
+    /** Build a bounded, idempotent source aggregate one primary-key page at a time. */
+    public function processSnapshotChunk(int $userId, array $input, string $snapshotKey, ?string $startId): ?string
     {
         // Jobs queued by the old numeric-range algorithm must not mix their
         // chunk keys with the row-based snapshot format.
-        if (str_contains($snapshotKey, 'incident:exclude-matrix:v1:')) {
+        if (str_contains($snapshotKey, 'incident:exclude-matrix:v1:')
+            || str_contains($snapshotKey, 'incident:exclude-matrix:v2:')) {
             return null;
         }
 
@@ -436,49 +437,36 @@ class TicketExcludeMonitoringService
         );
         $bucketByIncident = $this->snapshotIncidentBuckets($snapshotKey);
 
-        if (! isset($state['min_id'], $state['max_id'])) {
-            $bounds = $this->coverage->readSource(
-                TicketSource::query()->selectRaw('MIN(id_ticket) AS min_id, MAX(id_ticket) AS max_id')
-            )->first();
-            $minimum = $bounds->min_id !== null ? (int) $bounds->min_id : null;
-            $maximum = $bounds->max_id !== null ? (int) $bounds->max_id : null;
+        if (! isset($state['chunk_size'])) {
             $chunkSize = max(1000, min(50000, (int) config('incident-monitoring.chunk_size', 10000)));
-            if ($minimum === null || $maximum === null || $maximum < $minimum) {
-                $this->completeSnapshot($snapshotKey, collect(), now('Asia/Jakarta')->toIso8601String());
-
-                return null;
-            }
             $state = [
-                'status' => 'running', 'min_id' => $minimum, 'max_id' => $maximum,
-                'chunk_size' => $chunkSize, 'next_id' => $minimum, 'completed_chunks' => 0,
+                'status' => 'running', 'chunk_size' => $chunkSize, 'next_id' => $startId, 'completed_chunks' => 0,
                 'chunk_starts' => [],
                 'run_id' => $state['run_id'],
             ];
         }
 
-        $minimum = (int) $state['min_id'];
-        $maximum = (int) $state['max_id'];
         $chunkSize = (int) $state['chunk_size'];
-        $start = $startId ?? (int) ($state['next_id'] ?? $minimum);
+        $cursor = $startId ?? ($state['next_id'] ?? null);
         $ids = $this->coverage->readSource(
             TicketSource::query()
-                ->where('id_ticket', '>=', $start)
-                ->where('id_ticket', '<=', $maximum)
-                ->orderBy('id_ticket')
+                ->when($cursor !== null, fn (Builder $query) => $query->where(TicketSource::column('id'), '>', $cursor))
+                ->orderBy(TicketSource::column('id'))
                 ->limit($chunkSize)
-                ->select('id_ticket')
+                ->select(TicketSource::canonicalSelect(['id']))
         );
-        $end = $ids->last()?->id_ticket !== null ? (int) $ids->last()->id_ticket : null;
+        $first = $ids->first()?->id_ticket !== null ? (string) $ids->first()->id_ticket : null;
+        $end = $ids->last()?->id_ticket !== null ? (string) $ids->last()->id_ticket : null;
         $chunkStarts = $state['chunk_starts'] ?? [];
 
-        if ($end !== null) {
-            $chunkKey = $snapshotKey.':chunk:'.$state['run_id'].':'.$start;
+        if ($first !== null && $end !== null) {
+            $chunkKey = $snapshotKey.':chunk:'.$state['run_id'].':'.$first;
             $chunkRows = Cache::get($chunkKey);
             if (! is_array($chunkRows)) {
-                $query = (clone $base)->whereBetween('id_ticket', [$start, $end])
-                    ->select('jenis_tiket_2')
-                    ->selectRaw('UPPER(TRIM(workzone)) AS normalized_workzone')
-                    ->selectRaw('UPPER(TRIM(incident)) AS normalized_incident')
+                $query = (clone $base)->whereBetween(TicketSource::column('id'), [$first, $end])
+                    ->select(TicketSource::column('type').' as jenis_tiket_2')
+                    ->selectRaw('UPPER(TRIM('.TicketSource::rawColumn('workzone').')) AS normalized_workzone')
+                    ->selectRaw('UPPER(TRIM('.TicketSource::rawColumn('incident').')) AS normalized_incident')
                     ->selectRaw('COUNT(*) AS total')
                     ->groupBy('normalized_workzone', 'normalized_incident', 'jenis_tiket_2');
                 $chunkRows = [];
@@ -500,16 +488,16 @@ class TicketExcludeMonitoringService
                 $chunkRows = array_values($chunkRows);
                 Cache::put($chunkKey, $chunkRows, 21600);
             }
-            if (! in_array($start, $chunkStarts, true)) {
-                $chunkStarts[] = $start;
+            if (! in_array($first, $chunkStarts, true)) {
+                $chunkStarts[] = $first;
             }
         }
 
-        $next = $end !== null && $end < $maximum ? $end + 1 : null;
+        $next = $ids->count() === $chunkSize ? $end : null;
         $state = [
             ...$state,
             'status' => 'running',
-            'start_id' => $start,
+            'start_id' => $cursor,
             'next_id' => $next,
             'chunk_starts' => $chunkStarts,
             'completed_chunks' => count($chunkStarts),
@@ -519,6 +507,12 @@ class TicketExcludeMonitoringService
 
         if ($next !== null) {
             return $next;
+        }
+
+        if ($chunkStarts === []) {
+            $this->completeSnapshot($snapshotKey, collect(), now('Asia/Jakarta')->toIso8601String());
+
+            return null;
         }
 
         $aggregated = [];
@@ -554,7 +548,7 @@ class TicketExcludeMonitoringService
         }
         unset($incidents);
 
-        return 'incident:exclude-matrix:v2:'.hash('sha256', serialize([
+        return 'incident:exclude-matrix:v3:'.hash('sha256', serialize([
             (int) $user->getKey(), $query->getConnection()->getName(),
             $query->getConnection()->getDatabaseName(), $query->getConnection()->getConfig('host'),
             $query->getConnection()->getConfig('port'), $query->toSql(), $query->getBindings(),
@@ -629,9 +623,9 @@ class TicketExcludeMonitoringService
             }
             $resumeFailed = ($state['status'] ?? '') === 'failed';
             $resumeAt = isset($state['next_id'])
-                ? (int) $state['next_id']
+                ? (string) $state['next_id']
                 : (($resumeFailed || ($state['status'] ?? '') === 'running') && isset($state['start_id'])
-                    ? (int) $state['start_id'] : null);
+                    ? (string) $state['start_id'] : null);
             $resumeRun = $resumeFailed || (isset($state['run_id']) && (isset($state['next_id']) || isset($state['start_id'])));
             if (! $resumeRun) {
                 $state = [

@@ -201,10 +201,10 @@ class TicketCoverageService
             [$query] = $this->sourceQuery($context['filters'], $areas, $context['restrictWorkzones']);
             $used = $occupancy->keys()->all();
             $excludedIncidents = $excluded->keys()->all();
-            $query->whereNotIn(DB::raw('UPPER(TRIM(incident))'), $used)
-                ->whereNotIn(DB::raw('UPPER(TRIM(incident))'), $excludedIncidents);
+            $query->whereNotIn(DB::raw('UPPER(TRIM('.TicketSource::rawColumn('incident').'))'), $used)
+                ->whereNotIn(DB::raw('UPPER(TRIM('.TicketSource::rawColumn('incident').'))'), $excludedIncidents);
 
-            $grouped = $this->readSource($query->selectRaw('UPPER(TRIM(workzone)) AS normalized_workzone, COUNT(*) AS total')
+            $grouped = $this->readSource($query->selectRaw('UPPER(TRIM('.TicketSource::rawColumn('workzone').')) AS normalized_workzone, COUNT(*) AS total')
                 ->groupBy('normalized_workzone'));
 
             foreach ($grouped as $row) {
@@ -264,7 +264,7 @@ class TicketCoverageService
         }
         $lastId = null;
         do {
-            $chunk = $this->readSource((clone $query)->when($lastId !== null, fn (Builder $q) => $q->where('id_ticket', '<', $lastId))->limit(500));
+            $chunk = $this->readSource((clone $query)->when($lastId !== null, fn (Builder $q) => $q->where(TicketSource::column('id'), '<', $lastId))->limit(500));
             yield from $this->presentRows($chunk, $occupancy, $excluded, $areas, $branches, $user);
             $lastId = $chunk->last()?->id_ticket;
         } while ($chunk->count() === 500);
@@ -274,7 +274,7 @@ class TicketCoverageService
     {
         $source = DB::connection('mysql_dompis');
         $driver = $source->getDriverName();
-        $query = TicketSource::query()->whereRaw("TRIM(incident) <> ''");
+        $query = TicketSource::query()->whereRaw('TRIM('.TicketSource::rawColumn('incident').") <> ''");
         $this->applyTicketKindFilter($query, $filters['kind']);
         $allowed = $areas->map(fn (ServiceArea $area) => $this->normalize($area->workzone))->flip();
         if (! empty($filters['sto_filter'])) {
@@ -286,15 +286,17 @@ class TicketCoverageService
             if ($workzones === []) {
                 $query->whereRaw('1 = 0');
             } else {
-                $query->whereIn(DB::raw("UPPER(TRIM(COALESCE(workzone, '')) )"), $workzones);
+                $query->whereIn(DB::raw("UPPER(TRIM(COALESCE(".TicketSource::rawColumn('workzone').", '')) )"), $workzones);
             }
         }
         if ($filters['q'] !== '') {
-            $query->where(fn (Builder $q) => $q->where('incident', 'like', '%'.$filters['q'].'%')
-                ->orWhere('workzone', 'like', '%'.$filters['q'].'%'));
+            $query->where(fn (Builder $q) => $q->where(TicketSource::column('incident'), 'like', '%'.$filters['q'].'%')
+                ->orWhere(TicketSource::column('workzone'), 'like', '%'.$filters['q'].'%'));
         }
 
-        $reportedDate = TicketReportedDate::applyRange($query, $driver, $filters['date_from'], $filters['date_to']);
+        $reportedDate = TicketReportedDate::applyRange(
+            $query, $driver, $filters['date_from'], $filters['date_to'], TicketSource::rawColumn('reported_date'),
+        );
 
         return [$query, $reportedDate];
     }
@@ -408,15 +410,15 @@ class TicketCoverageService
     {
         $query->where(function (Builder $types) use ($kind): void {
             if ($kind === '' || $kind === 'infracare') {
-                $types->orWhereRaw('UPPER(TRIM(jenis_tiket_2)) = ?', ['INFRACARE']);
+            $types->orWhereRaw('UPPER(TRIM('.TicketSource::rawColumn('type').')) = ?', ['INFRACARE']);
             }
 
             if ($kind === '' || $kind === 'preman') {
-                $types->orWhereRaw('UPPER(TRIM(jenis_tiket_2)) = ?', ['PREMAN']);
+            $types->orWhereRaw('UPPER(TRIM('.TicketSource::rawColumn('type').')) = ?', ['PREMAN']);
             }
 
             if ($kind === '' || $kind === 'gamas') {
-                $types->orWhereRaw('UPPER(TRIM(jenis_tiket_2)) LIKE ?', ['%GAMAS%']);
+            $types->orWhereRaw('UPPER(TRIM('.TicketSource::rawColumn('type').')) LIKE ?', ['%GAMAS%']);
             }
         });
     }
@@ -426,12 +428,14 @@ class TicketCoverageService
         [$query, $reportedDate] = $this->sourceQuery($filters, $areas, $restrictWorkzones);
 
         $used = array_keys($occupancy);
-        $usedSql = $used === [] ? '0 = 1' : 'UPPER(TRIM(incident)) IN ('.implode(',', array_fill(0, count($used), '?')).')';
+        $incidentColumn = TicketSource::rawColumn('incident');
+        $typeColumn = TicketSource::rawColumn('type');
+        $usedSql = $used === [] ? '0 = 1' : "UPPER(TRIM({$incidentColumn})) IN (".implode(',', array_fill(0, count($used), '?')).')';
         $excludedKeys = array_keys($excluded);
-        $excludedSql = $excludedKeys === [] ? '0 = 1' : 'UPPER(TRIM(incident)) IN ('.implode(',', array_fill(0, count($excludedKeys), '?')).')';
+        $excludedSql = $excludedKeys === [] ? '0 = 1' : "UPPER(TRIM({$incidentColumn})) IN (".implode(',', array_fill(0, count($excludedKeys), '?')).')';
         // without_lop: no LOP and not excluded; excluded: no LOP but excluded.
         $coverage = "CASE WHEN {$usedSql} THEN 'with_lop' WHEN {$excludedSql} THEN 'excluded' ELSE 'without_lop' END";
-        $groupQuery = (clone $query)->select('jenis_tiket_2')
+        $groupQuery = (clone $query)->select(TicketSource::column('type').' as jenis_tiket_2')
             ->selectRaw("{$coverage} AS coverage, COUNT(*) AS total", [...$used, ...$excludedKeys])
             ->groupBy('coverage', 'jenis_tiket_2');
         $groups = $this->groupedSnapshot($groupQuery, cache: ! $forExport)['rows'];
@@ -452,16 +456,16 @@ class TicketCoverageService
         $total = $filters['usage'] === 'all' ? $stats['total'] : $stats[$filters['usage']];
 
         if ($filters['usage'] === 'without_lop') {
-            $query->whereNotIn(DB::raw('UPPER(TRIM(incident))'), array_keys($occupancy));
-            $query->whereNotIn(DB::raw('UPPER(TRIM(incident))'), $excludedKeys);
+            $query->whereNotIn(DB::raw('UPPER(TRIM('.TicketSource::rawColumn('incident').'))'), array_keys($occupancy));
+            $query->whereNotIn(DB::raw('UPPER(TRIM('.TicketSource::rawColumn('incident').'))'), $excludedKeys);
         } elseif ($filters['usage'] === 'excluded') {
-            $query->whereIn(DB::raw('UPPER(TRIM(incident))'), $excludedKeys);
+            $query->whereIn(DB::raw('UPPER(TRIM('.TicketSource::rawColumn('incident').'))'), $excludedKeys);
         } elseif ($filters['usage'] !== 'all') {
-            $query->whereIn(DB::raw('UPPER(TRIM(incident))'), $used);
+            $query->whereIn(DB::raw('UPPER(TRIM('.TicketSource::rawColumn('incident').'))'), $used);
         }
-        $query->select(['id_ticket', 'incident', 'jenis_tiket_2', 'workzone'])
+        $query->select(TicketSource::canonicalSelect(['id', 'incident', 'type', 'workzone']))
             ->selectRaw("{$reportedDate} AS reported_day")
-            ->orderByDesc('id_ticket');
+            ->orderByDesc(TicketSource::column('id'));
         $tickets = $forExport ? $query : $this->readSource($query->forPage($page, 25));
 
         return [$stats, $chartRows, $tickets, $total];
@@ -504,8 +508,8 @@ class TicketCoverageService
 
         $result = ['eligible' => [], 'already_excluded' => [], 'has_lop' => [], 'not_found' => [], 'out_of_scope' => []];
         $tickets = TicketSource::query()
-            ->whereIn(DB::raw('UPPER(TRIM(incident))'), $normalized->all())
-            ->get(['incident', 'workzone', 'jenis_tiket_2', 'reported_date'])
+            ->whereIn(DB::raw('UPPER(TRIM('.TicketSource::rawColumn('incident').'))'), $normalized->all())
+            ->get(TicketSource::canonicalSelect(['incident', 'workzone', 'type', 'reported_date']))
             ->groupBy(fn ($ticket) => $this->normalize($ticket->incident));
         $knownLops = QeLop::withTrashed()->pluck('incident')->map(fn ($incident) => $this->normalize($incident))->flip();
         $existing = IncidentExclude::query()->whereIn('incident', $normalized)->pluck('incident')->flip();
@@ -601,8 +605,8 @@ class TicketCoverageService
         }
 
         $workzones = TicketSource::query()
-            ->whereRaw('UPPER(TRIM(incident)) = ?', [$this->normalize($incident)])
-            ->pluck('workzone');
+            ->whereRaw('UPPER(TRIM('.TicketSource::rawColumn('incident').')) = ?', [$this->normalize($incident)])
+            ->pluck(TicketSource::column('workzone'));
 
         if ($workzones->isEmpty()) {
             abort(404, 'Tiket tidak ditemukan pada sumber Dompis.');

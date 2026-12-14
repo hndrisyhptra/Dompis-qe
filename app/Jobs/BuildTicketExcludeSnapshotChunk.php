@@ -25,7 +25,7 @@ class BuildTicketExcludeSnapshotChunk implements ShouldQueue, ShouldBeUnique
         public int $userId,
         public array $filters,
         public string $snapshotKey,
-        public ?int $startId = null,
+        public int|string|null $startId = null,
     ) {}
 
     public function uniqueId(): string

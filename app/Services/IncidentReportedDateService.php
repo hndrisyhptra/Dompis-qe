@@ -11,8 +11,8 @@ use Throwable;
 /**
  * Menyalin tanggal laporan incident dari sumber tiket Dompis ke qe_lops.
  *
- * Sumber canonical tetap `ticket.reported_date` pada koneksi read-only
- * mysql_dompis, tetapi nilainya disimpan sebagai DATE pada
+ * Sumber canonical tetap kolom tanggal laporan yang dipetakan pada koneksi
+ * read-only mysql_dompis, tetapi nilainya disimpan sebagai DATE pada
  * `qe_lops.reported_date` sehingga filter dan sort halaman berbasis LOP tidak
  * perlu query lintas koneksi di tiap request.
  */
@@ -45,8 +45,8 @@ class IncidentReportedDateService
                 // Normalisasi di sisi sumber menjaga pencarian konsisten pada
                 // PostgreSQL yang membandingkan teks secara case-sensitive.
                 $rows = TicketSource::query()
-                    ->whereIn(DB::raw('UPPER(TRIM(incident))'), $chunk->all())
-                    ->get(['incident', 'reported_date']);
+                    ->whereIn(DB::raw('UPPER(TRIM('.TicketSource::rawColumn('incident').'))'), $chunk->all())
+                    ->get(['incident', TicketSource::column('reported_date').' as reported_date']);
 
                 foreach ($rows as $row) {
                     $key = mb_strtoupper(trim($row->incident));
