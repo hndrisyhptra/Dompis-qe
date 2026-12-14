@@ -1,13 +1,13 @@
 # Paket Handover Dompis QE
 
-Terakhir diaudit: **2 Desember 2026**
+Terakhir diaudit: **14 Desember 2026**
 Repository: `hndrisyhptra/dompis-qe`
 Branch aktif: `collab/import-LOP-import-BOQ`
-HEAD dasar: `fc076c4bb67d3dae25a2fa5e94dd637aba96ca67` (`fix: lazy-load widget ticket coverage + cache for dashboard and timeout koneksi mysql_dompis`), ditambah optimasi worktree 2 Desember yang belum di-commit (7.87–7.88).
+HEAD saat audit: `55db1bf` (`perf: chunk agregasi tiket berdasarkan ID yang tersedia`).
 
 Dokumen ini adalah titik awal untuk melanjutkan Dompis QE dari akun Codex lain. Kondisi Git, database, dan server tetap harus diperiksa ulang pada awal setiap sesi karena dapat berubah setelah tanggal audit.
 
-**Cara membaca kondisi terkini:** bagian 2, 4, 6, 7.87–7.88, 8, dan 9 diselaraskan dengan worktree terbaru. Bagian 7.1–7.86 dan 13–15 adalah catatan historis; istilah “belum di-commit”, hasil test, serta status migration lokal di sana berlaku pada tanggal catatan. Audit 1 Desember hanya mengubah dokumentasi. Task 2 Desember mengoptimalkan source aplikasi dan menambah regression test, tanpa migration/backfill atau perubahan data operasional.
+**Cara membaca kondisi terkini:** bagian 2, 4, 6, 7.87–7.89, 8, dan 9 diselaraskan dengan worktree terbaru. Bagian 7.1–7.86 dan 13–15 adalah catatan historis; istilah “belum di-commit”, hasil test, serta status migration lokal di sana berlaku pada tanggal catatan. Audit 1 Desember hanya mengubah dokumentasi. Task 2 Desember mengoptimalkan source aplikasi dan menambah regression test, tanpa migration/backfill atau perubahan data operasional.
 
 **Status audit:** aplikasi belum dapat dinyatakan seluruhnya lolos verifikasi. Optimasi lintas menu dijelaskan pada 7.87–7.88. Cache widget lintas scope, fallback Revenue Paket-12, payload simpan BOQ OPEX legacy dan konfigurasi queue BOQ telah diperbaiki di worktree dengan regression test. Kegagalan baseline test masih terbuka. Metadata lokal dapat diperiksa read-only: tabel sumber `ticket` MariaDB tidak memiliki indeks. Kondisi produksi, worker dan ledger migration belum disimpulkan dari metadata lokal.
 
@@ -1283,6 +1283,12 @@ Perbandingan yang dapat direproduksi pada fixture, bukan benchmark server:
 **Cakupan pemeriksaan lain:** dashboard matrix/monitoring telah memakai aggregate dan detail terpagina; Data LOP export memakai lazy chunk; CRUD Master Designator/KHS memakai pagination/eager load; import user/LOP mempertahankan katalog batch, transaksi/audit per baris dan batas input; upload evidence mempertahankan validasi, otorisasi dan alur asli/thumbnail. Tidak menghapus query yang diperlukan untuk audit, validasi atau consistency lock hanya untuk mengurangi jumlah query. Tidak ada benchmark beban simultan/volume produksi, perubahan indeks, migration, penulisan data operasional, atau restart worker dilakukan.
 
 **Verifikasi:** 67 pengujian terarah/443 assertion lulus, termasuk parity laporan, budget query, queue idempotency/izin, snapshot legacy, lazy modal/scope dan streaming foto. Full suite akhir serta frontend dicatat pada bagian 9. Pengujian lama yang mengharapkan modal inline diperbarui untuk memverifikasi trigger lazy dan response endpoint berizin; masalah baseline lain tidak ditutup dengan penggantian expectation.
+
+### 7.89 Koneksi sumber ticket PostgreSQL — 14 Desember 2026
+
+Environment produksi menyediakan sumber ticket terpisah melalui `TICKET_DB_HOST/PORT/NAME/USER/PASSWORD/SSLMODE`, sedangkan koneksi utama aplikasi tetap MySQL melalui `DB_*`. Koneksi internal `mysql_dompis` dipertahankan agar pemanggil lama kompatibel, tetapi drivernya kini PostgreSQL dan tidak fallback ke `DB_*`. TLS mode default `require`; skema default `public` dan dapat diatur dengan `TICKET_DB_SCHEMA`. Deployment harus menyediakan ekstensi PHP `pdo_pgsql` serta izin SELECT pada tabel yang dipakai. Belum ada koneksi produksi atau metadata skema yang diverifikasi.
+
+Parser `reported_date` mendukung PostgreSQL date/timestamp ISO dan teks legacy `DD/MM/YYYY`; timeout agregasi PostgreSQL memakai `SET LOCAL statement_timeout` dalam transaksi baca agar tidak menetap pada koneksi worker. Lookup incident menormalkan kapital/spasi agar konsisten dengan perbandingan PostgreSQL case-sensitive. Pemetaan workzone ke branch memakai master `service_areas` lokal sehingga sumber eksternal cukup menyediakan tabel `ticket`. Tidak ada migration atau penulisan ke database eksternal. Verifikasi runtime PostgreSQL belum dilakukan.
 
 ## 8. Status Masalah dan Pekerjaan Belum Selesai
 

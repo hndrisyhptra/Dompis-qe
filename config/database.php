@@ -65,30 +65,23 @@ return [
         ],
 
         /*
-         | Koneksi read-only ke database operasional eksternal `dompis_db`
-         | (server MySQL yang sama). Dipakai TicketLookupService untuk menarik
-         | data tiket saat Input LOP Baru. Tidak ada migration/penulisan ke
-         | koneksi ini. Env DB_DOMPIS_* jatuh balik ke DB_* default bila kosong.
+         | Koneksi read-only ke sumber tiket PostgreSQL. Nama mysql_dompis
+         | dipertahankan sebagai alias internal agar pemanggil lama tetap cocok.
+         | Jangan fallback ke DB_*: koneksi utama aplikasi menggunakan MySQL.
          */
         'mysql_dompis' => [
-            'driver' => 'mysql',
-            'url' => env('DB_DOMPIS_URL'),
-            'host' => env('DB_DOMPIS_HOST', env('DB_HOST', '127.0.0.1')),
-            'port' => env('DB_DOMPIS_PORT', env('DB_PORT', '3306')),
-            'database' => env('DB_DOMPIS_DATABASE', 'dompis_db'),
-            'username' => env('DB_DOMPIS_USERNAME', env('DB_USERNAME', 'root')),
-            'password' => env('DB_DOMPIS_PASSWORD', env('DB_PASSWORD', '')),
-            'unix_socket' => env('DB_SOCKET', ''),
-            'charset' => env('DB_CHARSET', 'utf8mb4'),
-            'collation' => env('DB_COLLATION', 'utf8mb4_unicode_ci'),
+            'driver' => 'pgsql',
+            'url' => env('TICKET_DB_URL'),
+            'host' => env('TICKET_DB_HOST', '127.0.0.1'),
+            'port' => env('TICKET_DB_PORT', '5432'),
+            'database' => env('TICKET_DB_NAME', 'dompis_v3'),
+            'username' => env('TICKET_DB_USER', ''),
+            'password' => env('TICKET_DB_PASSWORD', ''),
+            'charset' => 'utf8',
             'prefix' => '',
             'prefix_indexes' => true,
-            'strict' => true,
-            'engine' => null,
-            'options' => extension_loaded('pdo_mysql') ? array_filter([
-                (PHP_VERSION_ID >= 80500 ? Mysql::ATTR_SSL_CA : PDO::MYSQL_ATTR_SSL_CA) => env('MYSQL_ATTR_SSL_CA'),
-                PDO::ATTR_TIMEOUT => (int) env('DB_DOMPIS_TIMEOUT', 5),
-            ]) : [],
+            'search_path' => env('TICKET_DB_SCHEMA', 'public'),
+            'sslmode' => env('TICKET_DB_SSLMODE', 'require'),
         ],
 
         'mariadb' => [

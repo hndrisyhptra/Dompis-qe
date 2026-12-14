@@ -41,11 +41,10 @@ class IncidentReportedDateService
             $source = DB::connection('mysql_dompis');
 
             foreach ($incidents->chunk(500) as $chunk) {
-                // Kolom incident berindex (tidak UPPER/TRIM agar index tetap
-                // terpakai); kolasi ci pada sumber tiket sudah menutup beda
-                // kapital, dan sisi LOP sudah dinormalisasi aplikasi.
+                // Normalisasi di sisi sumber menjaga pencarian konsisten pada
+                // PostgreSQL yang membandingkan teks secara case-sensitive.
                 $rows = $source->table('ticket')
-                    ->whereIn('incident', $chunk->all())
+                    ->whereIn(DB::raw('UPPER(TRIM(incident))'), $chunk->all())
                     ->get(['incident', 'reported_date']);
 
                 foreach ($rows as $row) {

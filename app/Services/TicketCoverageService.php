@@ -304,6 +304,15 @@ class TicketCoverageService
         $sql = $query->toSql();
         $timeout = max(0, min(60000, (int) config('incident-monitoring.query_timeout_ms', 30000)));
         $connection = $query->getConnection();
+        if ($connection->getDriverName() === 'pgsql' && $timeout > 0) {
+            // SET LOCAL is transaction-scoped and cannot leak when Laravel
+            // reuses this PostgreSQL connection for a later request.
+            return $connection->transaction(function () use ($connection, $sql, $query, $timeout): Collection {
+                $connection->statement("SET LOCAL statement_timeout = '{$timeout}ms'");
+
+                return collect($connection->select($sql, $query->getBindings(), ! $query->useWritePdo));
+            });
+        }
         if (in_array($connection->getDriverName(), ['mysql', 'mariadb'], true) && $timeout > 0) {
             if ($connection instanceof MySqlConnection && $connection->isMaria()) {
                 // MariaDB uses seconds and scopes this limit to this SELECT

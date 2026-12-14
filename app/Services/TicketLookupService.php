@@ -3,7 +3,7 @@
 namespace App\Services;
 
 use App\Enums\LopSegment;
-use App\Models\Branch;
+use App\Models\ServiceArea;
 use App\Models\TicketSegmentMap;
 use Illuminate\Support\Facades\DB;
 use Throwable;
@@ -25,7 +25,7 @@ class TicketLookupService
         try {
             foreach (array_chunk($incidents, 500) as $chunk) {
                 $tickets = DB::connection('mysql_dompis')->table('ticket')
-                    ->whereIn('incident', $chunk)->get(['incident', 'jenis_tiket_2']);
+                    ->whereIn(DB::raw('UPPER(TRIM(incident))'), $chunk)->get(['incident', 'jenis_tiket_2']);
                 foreach ($tickets as $ticket) {
                     $results[mb_strtoupper(trim($ticket->incident))] = [
                         'found' => true,
@@ -67,7 +67,7 @@ class TicketLookupService
         try {
             $ticket = DB::connection('mysql_dompis')
                 ->table('ticket')
-                ->where('incident', $incident)
+                ->whereRaw('UPPER(TRIM(incident)) = ?', [$incident])
                 ->first();
         } catch (Throwable $e) {
             report($e);
@@ -162,40 +162,18 @@ class TicketLookupService
         return implode("\n", $lines);
     }
 
-    /**
-     * workzone -> service_area.nama_sa -> area.branch_id -> branch.nama_branch,
-     * lalu dipastikan namanya ada di master branches lokal.
-     */
+    /** Resolve a ticket workzone against Dompis QE's local location master. */
     private function resolveBranch(string $workzone): ?string
     {
         if ($workzone === '') {
             return null;
         }
 
-        try {
-            $namaBranch = DB::connection('mysql_dompis')
-                ->table('service_area as sa')
-                ->join('area as a', 'a.id_area', '=', 'sa.area_id')
-                ->join('branch as b', 'b.id_branch', '=', 'a.branch_id')
-                ->where('sa.nama_sa', $workzone)
-                ->orderBy('b.id_branch')
-                ->limit(1)
-                ->value('b.nama_branch');
-        } catch (Throwable $e) {
-            report($e);
-
-            return null;
-        }
-
-        if ($namaBranch === null || $namaBranch === '') {
-            return null;
-        }
-
-        $namaBranch = trim((string) $namaBranch);
-
-        return Branch::query()->where('name', $namaBranch)->exists()
-            ? $namaBranch
-            : null;
+        return ServiceArea::query()
+            ->with('branch:id_branch,name')
+            ->whereRaw('UPPER(TRIM(workzone)) = ?', [mb_strtoupper(trim($workzone))])
+            ->orderBy('id_service_area')
+            ->first()?->branch?->name;
     }
 
     private function resolveSegment(string $jenisTiket2): ?string

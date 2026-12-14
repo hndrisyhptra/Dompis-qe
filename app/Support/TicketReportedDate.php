@@ -7,7 +7,7 @@ use Illuminate\Database\Query\Builder;
 
 /**
  * Sumber canonical tanggal laporan incident: kolom varchar `ticket.reported_date`
- * pada koneksi read-only mysql_dompis. Bukan `reported_date_dt` (nilainya bisa
+ * pada koneksi read-only sumber ticket. Bukan `reported_date_dt` (nilainya bisa
  * berbeda waktu), bukan `created_at`, dan bukan tanggal pembuatan LOP.
  *
  * Nilai di lapangan campuran: ISO (YYYY-MM-DD, sering disertai waktu) dan
@@ -31,6 +31,10 @@ class TicketReportedDate
     /** Ekspresi SQL yang menghasilkan DATE dari reported_date campuran. */
     public static function expression(string $driver): string
     {
+        if ($driver === 'pgsql') {
+            return self::postgresExpression();
+        }
+
         $value = 'TRIM(reported_date)';
         if ($driver === 'sqlite') {
             $rest = "SUBSTR({$value}, INSTR({$value}, '/') + 1)";
@@ -43,6 +47,39 @@ class TicketReportedDate
         }
 
         return "CASE WHEN INSTR({$value}, '/') > 0 THEN {$slashDate} ELSE DATE({$value}) END";
+    }
+
+    /** Parse date/timestamp or legacy DD/MM/YYYY text on PostgreSQL. */
+    private static function postgresExpression(): string
+    {
+        $value = 'BTRIM(CAST(reported_date AS TEXT))';
+        $slash = "POSITION('/' IN {$value}) > 0";
+        $day = "SPLIT_PART({$value}, '/', 1)";
+        $month = "SPLIT_PART({$value}, '/', 2)";
+        $year = "SPLIT_PART({$value}, '/', 3)";
+        $slashDate = "TO_DATE(LPAD({$day}, 2, '0') || '/' || LPAD({$month}, 2, '0') || '/' || {$year}, 'DD/MM/YYYY')";
+        $slashCanonical = "LPAD({$day}, 2, '0') || '/' || LPAD({$month}, 2, '0') || '/' || {$year}";
+        $iso = "LEFT({$value}, 10)";
+        $isoDate = "TO_DATE({$iso}, 'YYYY-MM-DD')";
+
+        return "CASE
+            WHEN {$value} = '' THEN NULL
+            WHEN {$slash} THEN CASE
+                WHEN {$value} ~ '^[0-9]{1,2}/[0-9]{1,2}/[0-9]{4}$' THEN CASE
+                    WHEN CAST({$day} AS INTEGER) BETWEEN 1 AND 31
+                        AND CAST({$month} AS INTEGER) BETWEEN 1 AND 12 THEN CASE
+                            WHEN TO_CHAR({$slashDate}, 'DD/MM/YYYY') = {$slashCanonical}
+                            THEN {$slashDate} END
+                END
+            END
+            WHEN {$value} ~ '^[0-9]{4}-[0-9]{2}-[0-9]{2}' THEN CASE
+                WHEN CAST(SUBSTRING({$iso}, 6, 2) AS INTEGER) BETWEEN 1 AND 12
+                    AND CAST(SUBSTRING({$iso}, 9, 2) AS INTEGER) BETWEEN 1 AND 31 THEN CASE
+                        WHEN TO_CHAR({$isoDate}, 'YYYY-MM-DD') = {$iso}
+                        THEN {$isoDate} END
+            END
+            ELSE NULL
+        END";
     }
 
     /**
