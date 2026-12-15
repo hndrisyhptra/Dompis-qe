@@ -1514,3 +1514,7 @@ Setiap angka pada tiga tabel dapat diklik. Anchor menyimpan URL endpoint `incide
 20 November 2026 — QE Kuratif mengikuti budget CAPEX seperti QE Relok Utilitas; Recovery, Preventive, dan Relok Tiang tetap OPEX. Aturan diterapkan melalui `ProgramType::budgetType()` pada create, update, dan import LOP serta tercermin pada template Bulk LOP. Record Kuratif existing tidak diubah massal. Tidak ada migration atau perubahan data operasional.
 
 20 November 2026 — Command `php artisan dompis:backfill-kuratif-budget` melakukan dry-run secara default untuk menghitung LOP Kuratif dengan budget OPEX. Opsi `--apply` mengubah hanya `qe_lops.budget_type` dari OPEX menjadi CAPEX untuk program Kuratif, termasuk record soft-deleted; LOP lain dan Kuratif yang sudah CAPEX tidak disentuh. Update tidak mengubah `updated_at`. Command belum dijalankan pada database operasional.
+
+## 16. Guard stepper teknisi sebelum BA Bongkar
+
+15 Desember 2026 — Stepper teknisi aktif kini mengikuti status lifecycle: status `picked_up` hanya membuka reservasi (Step 1), `survey` membuka sampai Step 3, dan `progress` membuka sampai tahap workflow yang diizinkan oleh kelengkapan data. Karena itu Step 6 BA Bongkar tidak dapat dibuka sebelum transisi status melalui aksi Lanjut Progress; permintaan langsung ke step yang terkunci dikembalikan ke tahap maksimum dengan pesan. Mode review read-only tetap membuka seluruh tahap. Tidak ada perubahan schema atau data operasional.

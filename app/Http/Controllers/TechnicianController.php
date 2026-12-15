@@ -72,12 +72,20 @@ class TechnicianController extends Controller
         // atau reject, keenam tahap terbuka untuk peninjauan tanpa form pekerjaan.
         $readOnly = ! $hasActiveAssignment
             || in_array($qe_lop->status_lop, [LopStatus::WAITING_APPROVAL, LopStatus::COMPLETED, LopStatus::REJECTED], true);
-        $maxStep = $readOnly ? 6 : min($state['currentStep'], $qe_lop->status_lop === LopStatus::SURVEY ? 3 : 6);
+        $maxStep = $readOnly ? 6 : match ($qe_lop->status_lop) {
+            LopStatus::PROGRESS => min($state['currentStep'], 6),
+            LopStatus::SURVEY => min($state['currentStep'], 3),
+            // Sebelum Survey, teknisi hanya boleh menyiapkan reservasi.
+            // Jangan biarkan data evidence lama membuka Step 6 sebelum transisi Progress.
+            LopStatus::PICKED_UP => min($state['currentStep'], 1),
+            default => 1,
+        };
         $rejectedStep = $state['rejectedSteps']->keys()->min();
         $requestedStep = max(1, min(6, $request->integer('step', $rejectedStep ?? $state['currentStep'])));
 
         if ($requestedStep > $maxStep) {
-            return redirect()->route('technician.projects.show', [$qe_lop, 'step' => $maxStep]);
+            return redirect()->route('technician.projects.show', [$qe_lop, 'step' => $maxStep])
+                ->withErrors(['workflow' => 'Tahap tersebut belum dapat dibuka. Selesaikan alur sampai status LOP menjadi Progress terlebih dahulu.']);
         }
 
         $showBoqReview = $state['materialUsageComplete'];
