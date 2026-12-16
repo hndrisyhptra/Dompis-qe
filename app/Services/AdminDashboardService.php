@@ -219,7 +219,11 @@ class AdminDashboardService
         $orderedRows = collect($rows)->sortBy(function (array $row, string $key) use ($statusOrder): array {
             $position = array_search($key, $statusOrder, true);
 
-            return [$position === false ? 10 : $position, $row['label']];
+            if ($key === 'NOK') {
+                return [2, 0, $row['label']];
+            }
+
+            return [$position === false ? 1 : 0, $position === false ? 0 : $position, $row['label']];
         })->values()->all();
 
         return [
