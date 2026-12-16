@@ -97,7 +97,7 @@ class DashboardController extends Controller
         $filters = $this->validateAissLopFilters($request);
         $query = $this->dashboardService->aissLopQuery($request->user(), $filters);
         $status = strtolower(preg_replace('/[^a-z0-9]+/i', '-', $filters['aiss_status']) ?: 'semua');
-        $period = $filters['drilldown_month'] ?: (now('Asia/Jakarta')->format('Y').'-sep-des');
+        $period = ($filters['drilldown_month'] ?? '') ?: (now('Asia/Jakarta')->format('Y').'-sep-des');
 
         return Excel::download(
             new DataLopExport($dataLops->rowsFromQuery($query)),
