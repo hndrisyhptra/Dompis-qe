@@ -73,6 +73,13 @@ Route::get('/dashboard/incident-coverage', [DashboardController::class, 'inciden
 Route::get('/dashboard/aiss-summary', [DashboardController::class, 'aissSummary'])
     ->middleware(['auth', 'role:SUPER_ADMIN,ADMIN'])
     ->name('dashboard.aiss-summary');
+Route::post('/dashboard/aiss-sync', [DashboardController::class, 'startAissSync'])
+    ->middleware(['auth', 'role:SUPER_ADMIN', 'throttle:3,1'])
+    ->name('dashboard.aiss-sync');
+Route::get('/dashboard/aiss-sync/{batchUuid}/status', [DashboardController::class, 'aissSyncStatus'])
+    ->whereUuid('batchUuid')
+    ->middleware(['auth', 'role:SUPER_ADMIN', 'throttle:60,1'])
+    ->name('dashboard.aiss-sync.status');
 Route::get('/dashboard/monitoring-summary', [DashboardController::class, 'monitoringSummary'])
     ->middleware(['auth', 'role:SUPER_ADMIN,ADMIN'])
     ->name('dashboard.monitoring-summary');

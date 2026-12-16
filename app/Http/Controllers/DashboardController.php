@@ -4,9 +4,12 @@ namespace App\Http\Controllers;
 
 use App\Models\QeImportBatch;
 use App\Services\AdminDashboardService;
+use App\Services\GoogleSheetsAissSyncService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\View\View;
+use Throwable;
 
 class DashboardController extends Controller
 {
@@ -68,6 +71,55 @@ class DashboardController extends Controller
                 ->whereNotNull('completed_at')
                 ->latest('completed_at')
                 ->first(['status', 'completed_at']),
+        ]);
+    }
+
+    public function startAissSync(GoogleSheetsAissSyncService $sync): JsonResponse
+    {
+        $lock = Cache::lock('aiss_google_sheet_sync', 90 * 60);
+        if (! $lock->get()) {
+            return response()->json(['message' => 'Sinkronisasi Status AISS lain sedang berjalan.'], 409);
+        }
+
+        try {
+            if ($sync->hasPendingAissImport()) {
+                return response()->json(['message' => 'Masih ada batch Import AISS yang sedang diproses.'], 409);
+            }
+
+            $batch = $sync->queueImport();
+            if ($batch === null) {
+                return response()->json(['message' => 'Google Sheet tidak memiliki baris data untuk disinkronkan.'], 422);
+            }
+
+            return response()->json([
+                'batch_uuid' => $batch->uuid,
+                'status_url' => route('dashboard.aiss-sync.status', $batch->uuid, false),
+            ], 202);
+        } catch (Throwable $exception) {
+            report($exception);
+
+            return response()->json(['message' => 'Sinkronisasi Google Sheet gagal dimulai. Periksa log aplikasi.'], 500);
+        } finally {
+            $lock->release();
+        }
+    }
+
+    public function aissSyncStatus(string $batchUuid): JsonResponse
+    {
+        $batch = QeImportBatch::query()
+            ->where('uuid', $batchUuid)
+            ->where('type', 'aiss')
+            ->where('metadata->source', 'google_sheets')
+            ->firstOrFail();
+
+        return response()->json([
+            'status' => $batch->status,
+            'total_rows' => (int) $batch->total_rows,
+            'processed_rows' => $batch->processedRows(),
+            'success_rows' => (int) $batch->success_rows,
+            'skipped_rows' => (int) data_get($batch->metadata, 'skipped_rows', 0),
+            'failed_rows' => (int) $batch->failed_rows,
+            'error_message' => $batch->status === 'failed' ? $batch->error_message : null,
         ]);
     }
 

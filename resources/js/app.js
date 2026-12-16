@@ -2040,6 +2040,7 @@ window.dashboardMatrixModal = (
     monitoringDate = "",
     incidentCoverageEndpoint = "",
     aissSummaryEndpoint = "",
+    aissSyncEndpoint = "",
 ) => ({
     dashboardTab: initialTab,
     monitoringSummaryEndpoint,
@@ -2058,6 +2059,10 @@ window.dashboardMatrixModal = (
     aissSummaryLoading: false,
     aissSummaryError: "",
     aissBudgetType: "OPEX",
+    aissSyncEndpoint,
+    aissSyncSubmitting: false,
+    aissSyncPolling: false,
+    aissSyncMessage: "",
     init() {
         this.loadIncidentCoverage();
         if (this.dashboardTab === "summary") {
@@ -2219,6 +2224,74 @@ window.dashboardMatrixModal = (
         this.aissSummaryLoaded = false;
         this.aissSummaryHtml = "";
         this.loadAissSummary();
+    },
+    async startManualAissSync() {
+        if (this.aissSyncSubmitting || this.aissSyncPolling || !this.aissSyncEndpoint) return;
+
+        this.aissSyncSubmitting = true;
+        this.aissSyncMessage = "Meminta sinkronisasi...";
+        try {
+            const response = await fetch(this.aissSyncEndpoint, {
+                method: "POST",
+                credentials: "same-origin",
+                headers: {
+                    Accept: "application/json",
+                    "X-Requested-With": "XMLHttpRequest",
+                    "X-CSRF-TOKEN": document.querySelector('meta[name="csrf-token"]')?.content ?? "",
+                },
+            });
+            const data = await response.json().catch(() => ({}));
+            if (!response.ok) {
+                throw new Error(data.message || "Sinkronisasi Status AISS gagal dimulai.");
+            }
+
+            this.aissSyncMessage = "Sinkronisasi masuk antrean...";
+            await this.pollManualAissSync(data.status_url);
+        } catch (error) {
+            this.aissSyncMessage = error?.message || "Sinkronisasi Status AISS gagal dimulai.";
+        } finally {
+            this.aissSyncSubmitting = false;
+            this.aissSyncPolling = false;
+        }
+    },
+    async pollManualAissSync(statusUrl) {
+        if (!statusUrl) throw new Error("URL status batch sinkronisasi tidak tersedia.");
+
+        this.aissSyncPolling = true;
+        for (let attempt = 0; attempt < 210; attempt++) {
+            await new Promise((resolve) => window.setTimeout(resolve, 3000));
+            const response = await fetch(statusUrl, {
+                credentials: "same-origin",
+                headers: {
+                    Accept: "application/json",
+                    "X-Requested-With": "XMLHttpRequest",
+                },
+            });
+            const data = await response.json().catch(() => ({}));
+            if (!response.ok) {
+                throw new Error(data.message || "Status sinkronisasi tidak dapat diperiksa.");
+            }
+
+            if (["completed", "partial", "failed"].includes(data.status)) {
+                const summary = `${Number(data.success_rows || 0).toLocaleString("id-ID")} berhasil, ${Number(data.skipped_rows || 0).toLocaleString("id-ID")} dilewati, ${Number(data.failed_rows || 0).toLocaleString("id-ID")} gagal.`;
+                this.aissSyncMessage = data.status === "failed"
+                    ? data.error_message || `Sinkronisasi gagal. ${summary}`
+                    : `Sinkronisasi ${data.status === "partial" ? "selesai sebagian" : "selesai"}. ${summary}`;
+                this.aissSummaryLoaded = false;
+                this.aissSummaryHtml = "";
+                await this.loadAissSummary();
+
+                return;
+            }
+
+            const total = Number(data.total_rows || 0);
+            const processed = Number(data.processed_rows || 0);
+            this.aissSyncMessage = total > 0
+                ? `Sinkronisasi berjalan: ${processed.toLocaleString("id-ID")} / ${total.toLocaleString("id-ID")} baris...`
+                : "Sinkronisasi berjalan...";
+        }
+
+        this.aissSyncMessage = "Sinkronisasi masih berjalan. Periksa History Import AISS untuk status terbaru.";
     },
     async loadMonitoringSummary() {
         if (

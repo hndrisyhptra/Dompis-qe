@@ -8,7 +8,7 @@
     $matrixScopeFilters = array_filter($filters, fn ($value, $key) => $key === 'period' ? $value !== 'all' : $value !== '', ARRAY_FILTER_USE_BOTH);
 @endphp
 
-<div class="mx-auto max-w-7xl space-y-6" x-data="dashboardMatrixModal(@js(route('dashboard.matrix-lops', [], false)), @js($dashboardTab), @js(route('dashboard.monitoring-summary', [], false)), @js($filters), @js($dashboardDate), @js($incidentCoverageEndpoint), @js(route('dashboard.aiss-summary', [], false)))">
+<div class="mx-auto max-w-7xl space-y-6" x-data="dashboardMatrixModal(@js(route('dashboard.matrix-lops', [], false)), @js($dashboardTab), @js(route('dashboard.monitoring-summary', [], false)), @js($filters), @js($dashboardDate), @js($incidentCoverageEndpoint), @js(route('dashboard.aiss-summary', [], false)), @js(route('dashboard.aiss-sync', [], false)))">
     <header class="flex flex-col gap-4 xl:flex-row xl:items-end xl:justify-between">
         <div>
             <div class="flex flex-wrap items-center gap-2">

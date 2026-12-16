@@ -7,15 +7,28 @@
                 <h2 class="text-sm font-extrabold text-ink-900 dark:text-white">Report QE Dompis vs Status AISS · {{ $aissSummary['year'] }}</h2>
                 <p class="mt-1 text-xs leading-5 text-ink-500 dark:text-ink-400">Hanya LOP {{ $aissSummary['budgetType'] }}, dikelompokkan menurut bulan reported date. NOK berarti Status AISS kosong. RAB dijumlahkan dari nilai BOQ yang digunakan aplikasi.</p>
             </div>
-            <div class="shrink-0 sm:text-right" aria-label="Waktu sinkronisasi Status AISS terakhir">
-                <p class="text-[10px] font-bold uppercase tracking-wide text-ink-400 dark:text-ink-500">Sinkronisasi terakhir</p>
-                @if ($lastAissSync?->completed_at)
-                    @php($syncStatus = match ($lastAissSync->status) { 'completed' => ['Berhasil', 'text-emerald-700 dark:text-emerald-300'], 'partial' => ['Parsial', 'text-amber-700 dark:text-amber-300'], 'failed' => ['Gagal', 'text-rose-700 dark:text-rose-300'], default => [$lastAissSync->status, 'text-ink-500 dark:text-ink-400'] })
-                    <p class="mt-1 text-xs font-bold text-ink-700 dark:text-ink-200">{{ $lastAissSync->completed_at->timezone('Asia/Jakarta')->format('d/m/Y H:i') }} WIB</p>
-                    <p class="mt-0.5 text-[10px] font-semibold {{ $syncStatus[1] }}">{{ $syncStatus[0] }}</p>
-                @else
-                    <p class="mt-1 text-xs font-semibold text-ink-400 dark:text-ink-500">Belum pernah sinkronisasi</p>
+            <div class="flex shrink-0 items-start gap-3" aria-label="Waktu sinkronisasi Status AISS terakhir">
+                @if (auth()->user()?->hasRole(\App\Enums\UserRole::SUPER_ADMIN))
+                    <div class="flex flex-col items-center gap-2" data-capture-ignore>
+                        <button type="button" @click="startManualAissSync()" :disabled="aissSyncSubmitting || aissSyncPolling" :aria-busy="aissSyncSubmitting || aissSyncPolling" aria-label="Sinkronkan Status AISS sekarang" title="Sinkronkan sekarang" class="mt-1 inline-flex h-8 w-8 items-center justify-center rounded-md border border-ink-200 bg-white text-ink-600 transition hover:border-brand-300 hover:bg-brand-50 hover:text-brand-700 disabled:cursor-wait disabled:opacity-60 dark:border-ink-700 dark:bg-ink-900 dark:text-ink-300 dark:hover:border-brand-700 dark:hover:bg-brand-900/30 dark:hover:text-brand-200">
+                            <svg x-show="!(aissSyncSubmitting || aissSyncPolling)" class="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" d="M20 7v5h-5M4.5 17a8 8 0 0 0 13.7 1.2L20 16M4 12V7h5m10.5 0A8 8 0 0 0 5.8 5.8L4 8"/></svg>
+                            <svg x-show="aissSyncSubmitting || aissSyncPolling" x-cloak class="h-4 w-4 animate-spin" viewBox="0 0 24 24" fill="none" aria-hidden="true"><circle class="opacity-25" cx="12" cy="12" r="9" stroke="currentColor" stroke-width="3"/><path class="opacity-75" fill="currentColor" d="M4 12a8 8 0 0 1 8-8v3a5 5 0 0 0-5 5H4Z"/></svg>
+                        </button>
+                    </div>
                 @endif
+                <div class="text-right">
+                    <p class="text-[10px] font-bold uppercase tracking-wide text-ink-400 dark:text-ink-500">Sinkronisasi terakhir</p>
+                    @if ($lastAissSync?->completed_at)
+                        @php($syncStatus = match ($lastAissSync->status) { 'completed' => ['Berhasil', 'text-emerald-700 dark:text-emerald-300'], 'partial' => ['Parsial', 'text-amber-700 dark:text-amber-300'], 'failed' => ['Gagal', 'text-rose-700 dark:text-rose-300'], default => [$lastAissSync->status, 'text-ink-500 dark:text-ink-400'] })
+                        <p class="mt-1 text-xs font-bold text-ink-700 dark:text-ink-200">{{ $lastAissSync->completed_at->timezone('Asia/Jakarta')->format('d/m/Y H:i') }} WIB</p>
+                        <p class="mt-0.5 text-[10px] font-semibold {{ $syncStatus[1] }}">{{ $syncStatus[0] }}</p>
+                    @else
+                        <p class="mt-1 text-xs font-semibold text-ink-400 dark:text-ink-500">Belum pernah sinkronisasi</p>
+                    @endif
+                    @if (auth()->user()?->hasRole(\App\Enums\UserRole::SUPER_ADMIN))
+                        <p x-show="aissSyncMessage" x-cloak x-text="aissSyncMessage" class="mt-2 max-w-72 text-[10px] leading-4 text-ink-500 dark:text-ink-400" role="status" aria-live="polite" data-capture-ignore></p>
+                    @endif
+                </div>
             </div>
         </div>
         <div class="overflow-x-auto">
