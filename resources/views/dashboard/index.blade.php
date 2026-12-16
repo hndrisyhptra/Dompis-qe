@@ -478,7 +478,7 @@
         </div>
 
         <div x-show="aissLopModalOpen" x-cloak @keydown.escape.window="aissLopModalOpen = false" @click.self="aissLopModalOpen = false" class="fixed inset-0 z-100 flex items-end justify-center bg-ink-950/60 p-2 sm:items-center sm:p-4" role="presentation">
-            <section role="dialog" aria-modal="true" aria-labelledby="aiss-lop-modal-title" class="flex max-h-[94vh] w-full max-w-6xl flex-col overflow-hidden rounded-xl border border-ink-200 bg-white shadow-2xl dark:border-ink-700 dark:bg-ink-900" @click.stop>
+            <section role="dialog" aria-modal="true" aria-labelledby="aiss-lop-modal-title" class="flex max-h-[94vh] w-full max-w-6xl flex-col overflow-hidden rounded-md border border-ink-200 bg-white shadow-2xl dark:border-ink-700 dark:bg-ink-900" @click.stop>
                 <header class="flex items-start justify-between gap-4 border-b border-ink-100 bg-ink-50 px-4 py-4 dark:border-ink-800 dark:bg-ink-950/50 sm:px-6">
                     <div class="min-w-0">
                         <h2 id="aiss-lop-modal-title" class="text-base font-extrabold text-ink-900 dark:text-white" x-text="aissLopModalTitle"></h2>
@@ -497,27 +497,27 @@
                     <div x-show="aissLopError" x-cloak class="p-8 text-center text-sm text-rose-700 dark:text-rose-300" role="alert" x-text="aissLopError"></div>
                     <div x-show="!aissLopLoading && !aissLopError && aissLopRows.length === 0" x-cloak class="p-10 text-center text-sm text-ink-500">Tidak ada LOP untuk kriteria ini.</div>
                     <div x-show="!aissLopLoading && !aissLopError && aissLopRows.length > 0" x-cloak class="overflow-x-auto">
-                        <table class="w-full min-w-[900px] border-separate border-spacing-0 text-xs">
+                        <table class="w-full min-w-[900px] border-collapse text-xs">
                             <thead class="sticky top-0 z-10 bg-ink-50 text-left text-[10px] font-extrabold uppercase tracking-wide text-ink-500 dark:bg-ink-800 dark:text-ink-300">
                                 <tr>
-                                    <th class="border-b border-ink-200 px-3 py-3 dark:border-ink-700">Incident / Nama LOP</th>
-                                    <th class="border-b border-ink-200 px-3 py-3 dark:border-ink-700">ID IHLD</th>
-                                    <th class="border-b border-ink-200 px-3 py-3 dark:border-ink-700">Reported Date</th>
-                                    <th class="border-b border-ink-200 px-3 py-3 dark:border-ink-700">Branch / STO</th>
-                                    <th class="border-b border-ink-200 px-3 py-3 dark:border-ink-700">Status AISS</th>
-                                    <th class="border-b border-ink-200 px-3 py-3 dark:border-ink-700">Status Dompis</th>
+                                    <th class="border-b border-r border-ink-200 px-3 py-3 last:border-r-0 dark:border-ink-700">Incident / Nama LOP</th>
+                                    <th class="border-b border-r border-ink-200 px-3 py-3 last:border-r-0 dark:border-ink-700">ID IHLD</th>
+                                    <th class="border-b border-r border-ink-200 px-3 py-3 last:border-r-0 dark:border-ink-700">Reported Date</th>
+                                    <th class="border-b border-r border-ink-200 px-3 py-3 last:border-r-0 dark:border-ink-700">Branch / STO</th>
+                                    <th class="border-b border-r border-ink-200 px-3 py-3 last:border-r-0 dark:border-ink-700">Status AISS</th>
+                                    <th class="border-b border-r border-ink-200 px-3 py-3 last:border-r-0 dark:border-ink-700">Status Dompis</th>
                                     <th class="border-b border-ink-200 px-3 py-3 text-right dark:border-ink-700">RAB</th>
                                 </tr>
                             </thead>
                             <tbody class="divide-y divide-ink-100 dark:divide-ink-800">
                                 <template x-for="lop in aissLopRows" :key="lop.incident">
-                                    <tr class="text-ink-700 dark:text-ink-200">
-                                        <td class="max-w-sm px-3 py-3"><a :href="lop.detail_url" class="font-bold text-brand-700 hover:underline dark:text-brand-300" x-text="lop.incident || '—'"></a><p class="mt-1 line-clamp-2 text-ink-500 dark:text-ink-400" x-text="lop.nama_lop || '—'"></p></td>
-                                        <td class="px-3 py-3 font-mono" x-text="lop.ihld_id || '—'"></td>
-                                        <td class="whitespace-nowrap px-3 py-3" x-text="lop.reported_date || '—'"></td>
-                                        <td class="px-3 py-3"><span x-text="lop.branch || '—'"></span><span class="block mt-1 text-ink-400" x-text="lop.workzone || ''"></span></td>
-                                        <td class="px-3 py-3" x-text="lop.status_aiss"></td>
-                                        <td class="px-3 py-3" x-text="lop.status_lop"></td>
+                                    <tr class="border-b border-ink-100 text-ink-700 last:border-b-0 dark:border-ink-800 dark:text-ink-200">
+                                        <td class="max-w-sm border-r border-ink-100 px-3 py-3 last:border-r-0 dark:border-ink-800"><a :href="lop.detail_url" class="font-bold text-brand-700 hover:underline dark:text-brand-300" x-text="lop.incident || '—'"></a><p class="mt-1 line-clamp-2 text-ink-500 dark:text-ink-400" x-text="lop.nama_lop || '—'"></p></td>
+                                        <td class="border-r border-ink-100 px-3 py-3 font-mono last:border-r-0 dark:border-ink-800" x-text="lop.ihld_id || '—'"></td>
+                                        <td class="whitespace-nowrap border-r border-ink-100 px-3 py-3 last:border-r-0 dark:border-ink-800" x-text="lop.reported_date || '—'"></td>
+                                        <td class="border-r border-ink-100 px-3 py-3 last:border-r-0 dark:border-ink-800"><span x-text="lop.branch || '—'"></span><span class="mt-1 block text-ink-400" x-text="lop.workzone || ''"></span></td>
+                                        <td class="border-r border-ink-100 px-3 py-3 last:border-r-0 dark:border-ink-800" x-text="lop.status_aiss"></td>
+                                        <td class="border-r border-ink-100 px-3 py-3 last:border-r-0 dark:border-ink-800" x-text="lop.status_lop"></td>
                                         <td class="whitespace-nowrap px-3 py-3 text-right font-semibold tabular-nums" x-text="lop.rab === null ? '—' : 'Rp ' + Number(lop.rab).toLocaleString('id-ID')"></td>
                                     </tr>
                                 </template>
