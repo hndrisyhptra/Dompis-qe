@@ -74,7 +74,13 @@ class DataLopService
 
     public function rows(User $user, array $filters): Generator
     {
-        $query = $this->query($user, $filters)->with([
+        return $this->rowsFromQuery($this->query($user, $filters));
+    }
+
+    /** @return Generator<int, array<int, mixed>> */
+    public function rowsFromQuery(Builder $query): Generator
+    {
+        $query->with([
             'creator:id_user,name',
             'serviceArea:id_service_area,workzone',
             'branchRef:id_branch,name',

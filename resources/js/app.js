@@ -2041,6 +2041,8 @@ window.dashboardMatrixModal = (
     incidentCoverageEndpoint = "",
     aissSummaryEndpoint = "",
     aissSyncEndpoint = "",
+    aissLopEndpoint = "",
+    aissLopExportEndpoint = "",
 ) => ({
     dashboardTab: initialTab,
     monitoringSummaryEndpoint,
@@ -2063,6 +2065,17 @@ window.dashboardMatrixModal = (
     aissSyncSubmitting: false,
     aissSyncPolling: false,
     aissSyncMessage: "",
+    aissLopEndpoint,
+    aissLopExportEndpoint,
+    aissLopModalOpen: false,
+    aissLopLoading: false,
+    aissLopError: "",
+    aissLopRows: [],
+    aissLopPage: 1,
+    aissLopLastPage: 1,
+    aissLopTotal: 0,
+    aissLopModalTitle: "Daftar LOP",
+    aissLopCriteria: { status: "__ALL__", month: "", branchKey: "", branchLabel: "" },
     init() {
         this.loadIncidentCoverage();
         if (this.dashboardTab === "summary") {
@@ -2224,6 +2237,61 @@ window.dashboardMatrixModal = (
         this.aissSummaryLoaded = false;
         this.aissSummaryHtml = "";
         this.loadAissSummary();
+    },
+    aissLopUrl(endpoint, page = null) {
+        const url = new URL(endpoint, window.location.origin);
+        Object.entries(this.monitoringFilters || {}).forEach(([key, value]) => {
+            if (value !== "" && value !== null && value !== undefined) {
+                url.searchParams.set(key, value);
+            }
+        });
+        url.searchParams.set("budget_type", this.aissBudgetType);
+        url.searchParams.set("aiss_status", this.aissLopCriteria.status);
+        if (this.aissLopCriteria.month) {
+            url.searchParams.set("drilldown_month", this.aissLopCriteria.month);
+        }
+        if (this.aissLopCriteria.branchKey) {
+            url.searchParams.set("branch_key", this.aissLopCriteria.branchKey);
+        }
+        if (page !== null) url.searchParams.set("page", String(page));
+
+        return url;
+    },
+    async openAissLopModal(status, month = "", branchKey = "", branchLabel = "") {
+        this.aissLopCriteria = { status, month, branchKey, branchLabel };
+        const statusLabel = status === "__ALL__" ? "Semua Status AISS" : status;
+        const monthLabel = month
+            ? new Date(`${month}-01T00:00:00`).toLocaleDateString("id-ID", { month: "long", year: "numeric" })
+            : "September–Desember";
+        this.aissLopModalTitle = [statusLabel, branchLabel, monthLabel].filter(Boolean).join(" · ");
+        this.aissLopModalOpen = true;
+        await this.loadAissLopsPage(1);
+    },
+    async loadAissLopsPage(page) {
+        if (!this.aissLopEndpoint) return;
+
+        this.aissLopLoading = true;
+        this.aissLopError = "";
+        try {
+            const response = await fetch(this.aissLopUrl(this.aissLopEndpoint, page), {
+                credentials: "same-origin",
+                headers: { Accept: "application/json", "X-Requested-With": "XMLHttpRequest" },
+            });
+            const data = await response.json().catch(() => ({}));
+            if (!response.ok) throw new Error(data.message || "Daftar LOP gagal dimuat.");
+
+            this.aissLopRows = data.data || [];
+            this.aissLopPage = Number(data.current_page || 1);
+            this.aissLopLastPage = Number(data.last_page || 1);
+            this.aissLopTotal = Number(data.total || 0);
+        } catch (error) {
+            this.aissLopError = error?.message || "Daftar LOP gagal dimuat.";
+        } finally {
+            this.aissLopLoading = false;
+        }
+    },
+    aissLopExportUrl() {
+        return this.aissLopUrl(this.aissLopExportEndpoint).toString();
     },
     async startManualAissSync() {
         if (this.aissSyncSubmitting || this.aissSyncPolling || !this.aissSyncEndpoint) return;

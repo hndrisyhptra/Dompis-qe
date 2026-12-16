@@ -55,11 +55,23 @@
                             <th class="sticky left-0 border-r border-ink-100 bg-white px-3 py-2.5 text-left font-semibold dark:border-ink-800 dark:bg-ink-900 {{ $row['label'] === 'NOK' ? 'text-rose-700 dark:text-rose-300' : '' }}">{{ $row['label'] }}</th>
                             @foreach ($aissSummary['months'] as $month)
                                 @php($cell = $row['months'][$month['key']])
-                                <td class="border-r border-ink-100 px-2 py-2.5 text-center tabular-nums dark:border-ink-800">{{ number_format($cell['lops']) }}</td>
-                                <td class="border-r border-ink-100 px-2 py-2.5 text-right tabular-nums dark:border-ink-800">{{ $formatAissNumber($cell['rab']) }}</td>
+                                <td class="border-r border-ink-100 px-2 py-2.5 text-center tabular-nums dark:border-ink-800">
+                                    @if ($cell['lops'] > 0)
+                                        <button type="button" @click="openAissLopModal(@js($row['label']), @js($month['key']))" class="rounded px-1 font-semibold text-brand-700 underline decoration-brand-300 underline-offset-2 hover:text-brand-900 focus-visible:outline-2 focus-visible:outline-brand-500 dark:text-brand-300 dark:hover:text-brand-100" title="Lihat daftar LOP {{ $row['label'] }} bulan {{ $month['label'] }}">{{ number_format($cell['lops']) }}</button>
+                                    @else
+                                        <span class="text-ink-400">0</span>
+                                    @endif
+                                </td>
+                                <td class="border-r border-ink-100 px-2 py-2.5 text-right tabular-nums dark:border-ink-800">
+                                    @if ($cell['lops'] > 0)
+                                        <button type="button" @click="openAissLopModal(@js($row['label']), @js($month['key']))" class="rounded px-1 font-semibold text-brand-700 underline decoration-brand-300 underline-offset-2 hover:text-brand-900 focus-visible:outline-2 focus-visible:outline-brand-500 dark:text-brand-300 dark:hover:text-brand-100" title="Lihat LOP penyusun RAB {{ $row['label'] }} bulan {{ $month['label'] }}">{{ $formatAissNumber($cell['rab']) }}</button>
+                                    @else
+                                        <span class="text-ink-400">{{ $formatAissNumber($cell['rab']) }}</span>
+                                    @endif
+                                </td>
                             @endforeach
-                            <td class="border-r border-ink-100 px-2 py-2.5 text-center font-bold tabular-nums dark:border-ink-800">{{ number_format($row['total_lops']) }}</td>
-                            <td class="px-2 py-2.5 text-right font-bold tabular-nums">{{ $formatAissNumber($row['total_rab']) }}</td>
+                            <td class="border-r border-ink-100 px-2 py-2.5 text-center font-bold tabular-nums dark:border-ink-800"><button type="button" @click="openAissLopModal(@js($row['label']))" class="rounded px-1 font-bold text-brand-700 underline decoration-brand-300 underline-offset-2 hover:text-brand-900 focus-visible:outline-2 focus-visible:outline-brand-500 dark:text-brand-300 dark:hover:text-brand-100" title="Lihat semua LOP {{ $row['label'] }}">{{ number_format($row['total_lops']) }}</button></td>
+                            <td class="px-2 py-2.5 text-right font-bold tabular-nums"><button type="button" @click="openAissLopModal(@js($row['label']))" class="rounded px-1 font-bold text-brand-700 underline decoration-brand-300 underline-offset-2 hover:text-brand-900 focus-visible:outline-2 focus-visible:outline-brand-500 dark:text-brand-300 dark:hover:text-brand-100" title="Lihat LOP penyusun RAB {{ $row['label'] }}">{{ $formatAissNumber($row['total_rab']) }}</button></td>
                         </tr>
                     @endforeach
                 </tbody>
@@ -67,11 +79,11 @@
                     <tr>
                         <th class="sticky left-0 border-r border-ink-200 bg-ink-100 px-3 py-3 text-left dark:border-ink-700 dark:bg-ink-800">Grand Total</th>
                         @foreach ($aissSummary['months'] as $month)
-                            <td class="border-r border-ink-200 px-2 py-3 text-center tabular-nums dark:border-ink-700">{{ number_format($aissSummary['totals'][$month['key']]['lops']) }}</td>
-                            <td class="border-r border-ink-200 px-2 py-3 text-right tabular-nums dark:border-ink-700">{{ $formatAissNumber($aissSummary['totals'][$month['key']]['rab']) }}</td>
+                            <td class="border-r border-ink-200 px-2 py-3 text-center tabular-nums dark:border-ink-700"><button type="button" @click="openAissLopModal('__ALL__', @js($month['key']))" class="rounded px-1 font-extrabold text-brand-700 underline decoration-brand-300 underline-offset-2 hover:text-brand-900 focus-visible:outline-2 focus-visible:outline-brand-500 dark:text-brand-300 dark:hover:text-brand-100" title="Lihat semua LOP bulan {{ $month['label'] }}">{{ number_format($aissSummary['totals'][$month['key']]['lops']) }}</button></td>
+                            <td class="border-r border-ink-200 px-2 py-3 text-right tabular-nums dark:border-ink-700"><button type="button" @click="openAissLopModal('__ALL__', @js($month['key']))" class="rounded px-1 font-extrabold text-brand-700 underline decoration-brand-300 underline-offset-2 hover:text-brand-900 focus-visible:outline-2 focus-visible:outline-brand-500 dark:text-brand-300 dark:hover:text-brand-100" title="Lihat LOP penyusun RAB bulan {{ $month['label'] }}">{{ $formatAissNumber($aissSummary['totals'][$month['key']]['rab']) }}</button></td>
                         @endforeach
-                        <td class="border-r border-ink-200 px-2 py-3 text-center tabular-nums dark:border-ink-700">{{ number_format(collect($aissSummary['totals'])->sum('lops')) }}</td>
-                        <td class="px-2 py-3 text-right tabular-nums">{{ $formatAissNumber(collect($aissSummary['totals'])->sum('rab')) }}</td>
+                        <td class="border-r border-ink-200 px-2 py-3 text-center tabular-nums dark:border-ink-700"><button type="button" @click="openAissLopModal('__ALL__')" class="rounded px-1 font-extrabold text-brand-700 underline decoration-brand-300 underline-offset-2 hover:text-brand-900 focus-visible:outline-2 focus-visible:outline-brand-500 dark:text-brand-300 dark:hover:text-brand-100" title="Lihat semua LOP pada rangkuman">{{ number_format(collect($aissSummary['totals'])->sum('lops')) }}</button></td>
+                        <td class="px-2 py-3 text-right tabular-nums"><button type="button" @click="openAissLopModal('__ALL__')" class="rounded px-1 font-extrabold text-brand-700 underline decoration-brand-300 underline-offset-2 hover:text-brand-900 focus-visible:outline-2 focus-visible:outline-brand-500 dark:text-brand-300 dark:hover:text-brand-100" title="Lihat LOP penyusun seluruh RAB">{{ $formatAissNumber(collect($aissSummary['totals'])->sum('rab')) }}</button></td>
                     </tr>
                 </tfoot>
             </table>
@@ -100,10 +112,16 @@
                         <tr class="text-ink-700 dark:text-ink-200">
                             <th class="sticky left-0 border-r border-ink-100 bg-white px-3 py-2.5 text-left font-semibold dark:border-ink-800 dark:bg-ink-900">{{ $branch['label'] }}</th>
                             @foreach ($aissSummary['months'] as $month)
-                                <td class="border-r border-ink-100 px-3 py-2.5 text-center tabular-nums dark:border-ink-800">{{ number_format($branch['months'][$month['key']]) }}</td>
+                                <td class="border-r border-ink-100 px-3 py-2.5 text-center tabular-nums dark:border-ink-800">
+                                    @if ($branch['months'][$month['key']] > 0)
+                                        <button type="button" @click="openAissLopModal('NOK', @js($month['key']), @js($branch['key']), @js($branch['label']))" class="rounded px-1 font-semibold text-brand-700 underline decoration-brand-300 underline-offset-2 hover:text-brand-900 focus-visible:outline-2 focus-visible:outline-brand-500 dark:text-brand-300 dark:hover:text-brand-100" title="Lihat LOP NOK {{ $branch['label'] }} bulan {{ $month['label'] }}">{{ number_format($branch['months'][$month['key']]) }}</button>
+                                    @else
+                                        <span class="text-ink-400">0</span>
+                                    @endif
+                                </td>
                             @endforeach
-                            <td class="border-r border-ink-100 px-3 py-2.5 text-center font-bold tabular-nums dark:border-ink-800">{{ number_format($branch['total']) }}</td>
-                            <td class="px-3 py-2.5 text-right font-bold tabular-nums">{{ $formatAissNumber($branch['rab']) }}</td>
+                            <td class="border-r border-ink-100 px-3 py-2.5 text-center font-bold tabular-nums dark:border-ink-800"><button type="button" @click="openAissLopModal('NOK', '', @js($branch['key']), @js($branch['label']))" class="rounded px-1 font-bold text-brand-700 underline decoration-brand-300 underline-offset-2 hover:text-brand-900 focus-visible:outline-2 focus-visible:outline-brand-500 dark:text-brand-300 dark:hover:text-brand-100" title="Lihat semua LOP NOK {{ $branch['label'] }}">{{ number_format($branch['total']) }}</button></td>
+                            <td class="px-3 py-2.5 text-right font-bold tabular-nums"><button type="button" @click="openAissLopModal('NOK', '', @js($branch['key']), @js($branch['label']))" class="rounded px-1 font-bold text-brand-700 underline decoration-brand-300 underline-offset-2 hover:text-brand-900 focus-visible:outline-2 focus-visible:outline-brand-500 dark:text-brand-300 dark:hover:text-brand-100" title="Lihat LOP NOK penyusun RAB {{ $branch['label'] }}">{{ $formatAissNumber($branch['rab']) }}</button></td>
                         </tr>
                     @empty
                         <tr><td colspan="{{ count($aissSummary['months']) + 3 }}" class="px-4 py-8 text-center text-ink-400">Tidak ada LOP NOK pada periode ini.</td></tr>
@@ -113,10 +131,10 @@
                     <tr>
                         <th class="sticky left-0 border-r border-ink-200 bg-ink-100 px-3 py-3 text-left dark:border-ink-700 dark:bg-ink-800">Grand Total</th>
                         @foreach ($aissSummary['months'] as $month)
-                            <td class="border-r border-ink-200 px-3 py-3 text-center tabular-nums dark:border-ink-700">{{ number_format($aissSummary['nokTotals'][$month['key']]) }}</td>
+                            <td class="border-r border-ink-200 px-3 py-3 text-center tabular-nums dark:border-ink-700"><button type="button" @click="openAissLopModal('NOK', @js($month['key']))" class="rounded px-1 font-extrabold text-brand-700 underline decoration-brand-300 underline-offset-2 hover:text-brand-900 focus-visible:outline-2 focus-visible:outline-brand-500 dark:text-brand-300 dark:hover:text-brand-100" title="Lihat semua LOP NOK bulan {{ $month['label'] }}">{{ number_format($aissSummary['nokTotals'][$month['key']]) }}</button></td>
                         @endforeach
-                        <td class="border-r border-ink-200 px-3 py-3 text-center tabular-nums dark:border-ink-700">{{ number_format(array_sum($aissSummary['nokTotals'])) }}</td>
-                        <td class="px-3 py-3 text-right tabular-nums">{{ $formatAissNumber($aissSummary['nokRabTotal']) }}</td>
+                        <td class="border-r border-ink-200 px-3 py-3 text-center tabular-nums dark:border-ink-700"><button type="button" @click="openAissLopModal('NOK')" class="rounded px-1 font-extrabold text-brand-700 underline decoration-brand-300 underline-offset-2 hover:text-brand-900 focus-visible:outline-2 focus-visible:outline-brand-500 dark:text-brand-300 dark:hover:text-brand-100" title="Lihat semua LOP NOK">{{ number_format(array_sum($aissSummary['nokTotals'])) }}</button></td>
+                        <td class="px-3 py-3 text-right tabular-nums"><button type="button" @click="openAissLopModal('NOK')" class="rounded px-1 font-extrabold text-brand-700 underline decoration-brand-300 underline-offset-2 hover:text-brand-900 focus-visible:outline-2 focus-visible:outline-brand-500 dark:text-brand-300 dark:hover:text-brand-100" title="Lihat LOP NOK penyusun seluruh RAB">{{ $formatAissNumber($aissSummary['nokRabTotal']) }}</button></td>
                     </tr>
                 </tfoot>
             </table>

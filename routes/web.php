@@ -73,6 +73,12 @@ Route::get('/dashboard/incident-coverage', [DashboardController::class, 'inciden
 Route::get('/dashboard/aiss-summary', [DashboardController::class, 'aissSummary'])
     ->middleware(['auth', 'role:SUPER_ADMIN,ADMIN'])
     ->name('dashboard.aiss-summary');
+Route::get('/dashboard/aiss-lops', [DashboardController::class, 'aissLops'])
+    ->middleware(['auth', 'role:SUPER_ADMIN,ADMIN', 'throttle:60,1'])
+    ->name('dashboard.aiss-lops');
+Route::get('/dashboard/aiss-lops/export', [DashboardController::class, 'exportAissLops'])
+    ->middleware(['auth', 'role:SUPER_ADMIN,ADMIN', 'throttle:6,1'])
+    ->name('dashboard.aiss-lops.export');
 Route::post('/dashboard/aiss-sync', [DashboardController::class, 'startAissSync'])
     ->middleware(['auth', 'role:SUPER_ADMIN', 'throttle:3,1'])
     ->name('dashboard.aiss-sync');

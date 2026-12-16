@@ -8,7 +8,7 @@
     $matrixScopeFilters = array_filter($filters, fn ($value, $key) => $key === 'period' ? $value !== 'all' : $value !== '', ARRAY_FILTER_USE_BOTH);
 @endphp
 
-<div class="mx-auto max-w-7xl space-y-6" x-data="dashboardMatrixModal(@js(route('dashboard.matrix-lops', [], false)), @js($dashboardTab), @js(route('dashboard.monitoring-summary', [], false)), @js($filters), @js($dashboardDate), @js($incidentCoverageEndpoint), @js(route('dashboard.aiss-summary', [], false)), @js(route('dashboard.aiss-sync', [], false)))">
+<div class="mx-auto max-w-7xl space-y-6" x-data="dashboardMatrixModal(@js(route('dashboard.matrix-lops', [], false)), @js($dashboardTab), @js(route('dashboard.monitoring-summary', [], false)), @js($filters), @js($dashboardDate), @js($incidentCoverageEndpoint), @js(route('dashboard.aiss-summary', [], false)), @js(route('dashboard.aiss-sync', [], false)), @js(route('dashboard.aiss-lops', [], false)), @js(route('dashboard.aiss-lops.export', [], false)))">
     <header class="flex flex-col gap-4 xl:flex-row xl:items-end xl:justify-between">
         <div>
             <div class="flex flex-wrap items-center gap-2">
@@ -475,6 +475,64 @@
                 <p x-text="aissSummaryError"></p>
                 <button type="button" @click="aissSummaryLoaded = false; loadAissSummary()" class="mt-3 rounded-md border border-rose-300 px-3 py-2 text-xs font-bold dark:border-rose-800">Coba lagi</button>
             </div>
+        </div>
+
+        <div x-show="aissLopModalOpen" x-cloak @keydown.escape.window="aissLopModalOpen = false" @click.self="aissLopModalOpen = false" class="fixed inset-0 z-100 flex items-end justify-center bg-ink-950/60 p-2 sm:items-center sm:p-4" role="presentation">
+            <section role="dialog" aria-modal="true" aria-labelledby="aiss-lop-modal-title" class="flex max-h-[94vh] w-full max-w-6xl flex-col overflow-hidden rounded-xl border border-ink-200 bg-white shadow-2xl dark:border-ink-700 dark:bg-ink-900" @click.stop>
+                <header class="flex items-start justify-between gap-4 border-b border-ink-100 bg-ink-50 px-4 py-4 dark:border-ink-800 dark:bg-ink-950/50 sm:px-6">
+                    <div class="min-w-0">
+                        <h2 id="aiss-lop-modal-title" class="text-base font-extrabold text-ink-900 dark:text-white" x-text="aissLopModalTitle"></h2>
+                        <p class="mt-1 text-xs text-ink-500 dark:text-ink-400"><span x-text="aissLopTotal.toLocaleString('id-ID')"></span> LOP · <span x-text="aissBudgetType"></span></p>
+                    </div>
+                    <div class="flex shrink-0 items-center gap-2">
+                        <a :href="aissLopExportUrl()" :aria-disabled="aissLopTotal === 0 || aissLopLoading" :tabindex="aissLopTotal === 0 || aissLopLoading ? -1 : 0" @click="if (aissLopTotal === 0 || aissLopLoading) $event.preventDefault()" :class="aissLopTotal === 0 || aissLopLoading ? 'pointer-events-none opacity-50' : ''" class="inline-flex items-center gap-2 rounded-md bg-brand-700 px-3 py-2 text-xs font-bold text-white transition hover:bg-brand-800 focus-visible:outline-2 focus-visible:outline-brand-500" title="Unduh semua LOP sesuai sel yang dipilih">
+                            <svg class="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" d="M12 3.75v11.25m0 0 4.5-4.5M12 15l-4.5-4.5M4.5 19.5h15"/></svg>
+                            <span class="hidden sm:inline">Download Excel</span><span class="sm:hidden">Excel</span>
+                        </a>
+                        <button type="button" @click="aissLopModalOpen = false" aria-label="Tutup daftar LOP" title="Tutup" class="grid h-9 w-9 place-items-center rounded-md border border-ink-200 bg-white text-lg text-ink-600 transition hover:bg-ink-100 dark:border-ink-700 dark:bg-ink-900 dark:text-ink-300 dark:hover:bg-ink-800">×</button>
+                    </div>
+                </header>
+                <div class="min-h-0 flex-1 overflow-auto">
+                    <div x-show="aissLopLoading" class="p-10 text-center text-sm text-ink-500" role="status">Memuat daftar LOP…</div>
+                    <div x-show="aissLopError" x-cloak class="p-8 text-center text-sm text-rose-700 dark:text-rose-300" role="alert" x-text="aissLopError"></div>
+                    <div x-show="!aissLopLoading && !aissLopError && aissLopRows.length === 0" x-cloak class="p-10 text-center text-sm text-ink-500">Tidak ada LOP untuk kriteria ini.</div>
+                    <div x-show="!aissLopLoading && !aissLopError && aissLopRows.length > 0" x-cloak class="overflow-x-auto">
+                        <table class="w-full min-w-[900px] border-separate border-spacing-0 text-xs">
+                            <thead class="sticky top-0 z-10 bg-ink-50 text-left text-[10px] font-extrabold uppercase tracking-wide text-ink-500 dark:bg-ink-800 dark:text-ink-300">
+                                <tr>
+                                    <th class="border-b border-ink-200 px-3 py-3 dark:border-ink-700">Incident / Nama LOP</th>
+                                    <th class="border-b border-ink-200 px-3 py-3 dark:border-ink-700">ID IHLD</th>
+                                    <th class="border-b border-ink-200 px-3 py-3 dark:border-ink-700">Reported Date</th>
+                                    <th class="border-b border-ink-200 px-3 py-3 dark:border-ink-700">Branch / STO</th>
+                                    <th class="border-b border-ink-200 px-3 py-3 dark:border-ink-700">Status AISS</th>
+                                    <th class="border-b border-ink-200 px-3 py-3 dark:border-ink-700">Status Dompis</th>
+                                    <th class="border-b border-ink-200 px-3 py-3 text-right dark:border-ink-700">RAB</th>
+                                </tr>
+                            </thead>
+                            <tbody class="divide-y divide-ink-100 dark:divide-ink-800">
+                                <template x-for="lop in aissLopRows" :key="lop.incident">
+                                    <tr class="text-ink-700 dark:text-ink-200">
+                                        <td class="max-w-sm px-3 py-3"><a :href="lop.detail_url" class="font-bold text-brand-700 hover:underline dark:text-brand-300" x-text="lop.incident || '—'"></a><p class="mt-1 line-clamp-2 text-ink-500 dark:text-ink-400" x-text="lop.nama_lop || '—'"></p></td>
+                                        <td class="px-3 py-3 font-mono" x-text="lop.ihld_id || '—'"></td>
+                                        <td class="whitespace-nowrap px-3 py-3" x-text="lop.reported_date || '—'"></td>
+                                        <td class="px-3 py-3"><span x-text="lop.branch || '—'"></span><span class="block mt-1 text-ink-400" x-text="lop.workzone || ''"></span></td>
+                                        <td class="px-3 py-3" x-text="lop.status_aiss"></td>
+                                        <td class="px-3 py-3" x-text="lop.status_lop"></td>
+                                        <td class="whitespace-nowrap px-3 py-3 text-right font-semibold tabular-nums" x-text="lop.rab === null ? '—' : 'Rp ' + Number(lop.rab).toLocaleString('id-ID')"></td>
+                                    </tr>
+                                </template>
+                            </tbody>
+                        </table>
+                    </div>
+                </div>
+                <footer x-show="aissLopLastPage > 1" x-cloak class="flex items-center justify-between gap-3 border-t border-ink-100 px-4 py-3 dark:border-ink-800 sm:px-6">
+                    <p class="text-xs text-ink-500 dark:text-ink-400">Halaman <span x-text="aissLopPage"></span> dari <span x-text="aissLopLastPage"></span></p>
+                    <div class="flex gap-2">
+                        <button type="button" @click="loadAissLopsPage(aissLopPage - 1)" :disabled="aissLopPage <= 1 || aissLopLoading" class="rounded-md border border-ink-200 px-3 py-2 text-xs font-bold disabled:opacity-40 dark:border-ink-700">Sebelumnya</button>
+                        <button type="button" @click="loadAissLopsPage(aissLopPage + 1)" :disabled="aissLopPage >= aissLopLastPage || aissLopLoading" class="rounded-md border border-ink-200 px-3 py-2 text-xs font-bold disabled:opacity-40 dark:border-ink-700">Berikutnya</button>
+                    </div>
+                </footer>
+            </section>
         </div>
 
         <div id="dashboard-panel-summary" role="tabpanel" aria-labelledby="dashboard-tab-summary" x-show="dashboardTab === 'summary'" x-cloak>

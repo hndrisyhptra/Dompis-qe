@@ -11,8 +11,10 @@ use App\Models\Branch;
 use App\Models\QeLop;
 use App\Models\User;
 use App\Support\DashboardMatrixMetrics;
-use Illuminate\Database\Eloquent\Collection as EloquentCollection;
 use Illuminate\Database\Eloquent\Builder;
+use Illuminate\Database\Eloquent\Collection as EloquentCollection;
+use Illuminate\Pagination\LengthAwarePaginator;
+use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Cache;
 
 class AdminDashboardService
@@ -204,7 +206,7 @@ class AdminDashboardService
                     $branchKey = $lop->branch_id !== null
                         ? 'branch:'.$lop->branch_id
                         : 'legacy:'.mb_strtoupper($branch);
-                    $nokBranches[$branchKey] ??= ['label' => $branch, 'months' => array_fill_keys(array_keys($monthDefinitions), 0), 'total' => 0, 'rab' => 0.0];
+                    $nokBranches[$branchKey] ??= ['key' => $branchKey, 'label' => $branch, 'months' => array_fill_keys(array_keys($monthDefinitions), 0), 'total' => 0, 'rab' => 0.0];
                     $nokBranches[$branchKey]['months'][$month]++;
                     $nokBranches[$branchKey]['total']++;
                     $nokBranches[$branchKey]['rab'] += $rab;
@@ -230,6 +232,85 @@ class AdminDashboardService
             'nokTotals' => $nokTotals,
             'nokRabTotal' => $nokRabTotal,
         ];
+    }
+
+    /** Query dasar bersama untuk daftar dan ekspor drill-down Status AISS. */
+    public function aissLopQuery(User $user, array $filters): Builder
+    {
+        $filterState = $this->normalizeFilters($user->hasRole(UserRole::SUPER_ADMIN), $filters);
+        $query = $this->scopedLops($user);
+        $this->applyFilters($query, $filterState);
+
+        $year = (int) now('Asia/Jakarta')->format('Y');
+        $query->where('qe_lops.budget_type', $filters['budget_type'] ?? LopBudgetType::OPEX->value)
+            ->whereBetween('qe_lops.reported_date', [sprintf('%04d-09-01', $year), sprintf('%04d-12-31', $year)]);
+
+        $month = (string) ($filters['drilldown_month'] ?? '');
+        if ($month !== '') {
+            $query->whereBetween('qe_lops.reported_date', [
+                $month.'-01',
+                Carbon::createFromFormat('!Y-m', $month)->endOfMonth()->toDateString(),
+            ]);
+        }
+
+        $status = (string) ($filters['aiss_status'] ?? '__ALL__');
+        if ($status === 'NOK') {
+            $query->where(fn (Builder $q) => $q
+                ->whereNull('qe_lops.status_aiss')
+                ->orWhereRaw("TRIM(COALESCE(qe_lops.status_aiss, '')) = ''")
+                ->orWhereRaw("UPPER(TRIM(COALESCE(qe_lops.status_aiss, ''))) = 'NOK'"));
+        } elseif ($status !== '__ALL__') {
+            $query->whereRaw("UPPER(TRIM(COALESCE(qe_lops.status_aiss, ''))) = ?", [$status]);
+        }
+
+        $branchKey = (string) ($filters['branch_key'] ?? '');
+        if (str_starts_with($branchKey, 'branch:') && ctype_digit(substr($branchKey, 7))) {
+            $query->where('qe_lops.branch_id', (int) substr($branchKey, 7));
+        } elseif (str_starts_with($branchKey, 'legacy:')) {
+            $legacyBranch = mb_strtoupper(trim(substr($branchKey, 7)));
+            $query->whereNull('qe_lops.branch_id')->where(function (Builder $branch) use ($legacyBranch): void {
+                if ($legacyBranch === 'BRANCH BELUM TERDATA') {
+                    $branch->whereNull('qe_lops.branch')->orWhere('qe_lops.branch', '');
+                } else {
+                    $branch->whereRaw("UPPER(TRIM(COALESCE(qe_lops.branch, ''))) = ?", [$legacyBranch]);
+                }
+            });
+        }
+
+        return $query;
+    }
+
+    /** @return LengthAwarePaginator<int, array<string, mixed>> */
+    public function aissLops(User $user, array $filters): LengthAwarePaginator
+    {
+        $lops = $this->aissLopQuery($user, $filters)
+            ->with(['branchRef', 'serviceArea', 'boq:id_boq,qe_lop_id,item_count', 'materialReservation' => fn ($query) => $query->withCount('items')])
+            ->orderBy('qe_lops.reported_date')
+            ->orderBy('qe_lops.incident')
+            ->paginate(15);
+        $boqSummaries = $this->boqValues->summarizeMany($lops->getCollection());
+        $items = $lops->getCollection()->map(function (QeLop $lop) use ($boqSummaries): array {
+            $boqCount = $lop->boq?->item_count ?? $lop->materialReservation?->items_count ?? 0;
+            $boqValueSource = $lop->boq !== null || $boqCount > 0;
+            $status = mb_strtoupper(trim((string) $lop->status_aiss)) ?: 'NOK';
+
+            return [
+                'id' => $lop->getKey(),
+                'ihld_id' => $lop->ihld_id,
+                'incident' => $lop->incident,
+                'reported_date' => $lop->reported_date ? Carbon::parse($lop->reported_date)->format('d/m/Y') : null,
+                'nama_lop' => $lop->nama_lop,
+                'branch' => $lop->locationBranchName(),
+                'workzone' => $lop->locationServiceAreaName(),
+                'status_aiss' => $status,
+                'status_lop' => $lop->status_lop->label(),
+                'budget_type' => $lop->budget_type?->value,
+                'rab' => $boqValueSource ? (float) ($boqSummaries->get($lop->getKey())['grand_total'] ?? 0) : null,
+                'detail_url' => route('lop.detail', $lop, false),
+            ];
+        });
+
+        return $lops->setCollection($items);
     }
 
     /**
@@ -501,7 +582,7 @@ class AdminDashboardService
         $dateFrom = trim((string) ($filters['date_from'] ?? ''));
         $dateTo = trim((string) ($filters['date_to'] ?? ''));
         if ($period === 'month' && preg_match('/^\d{4}-\d{2}$/', (string) ($filters['month'] ?? ''))) {
-            $monthStart = \Illuminate\Support\Carbon::createFromFormat('!Y-m', $filters['month']);
+            $monthStart = Carbon::createFromFormat('!Y-m', $filters['month']);
             $dateFrom = $monthStart->toDateString();
             $dateTo = $monthStart->endOfMonth()->toDateString();
         } elseif ($period !== 'range') {

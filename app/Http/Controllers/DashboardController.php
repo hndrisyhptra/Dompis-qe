@@ -2,13 +2,17 @@
 
 namespace App\Http\Controllers;
 
+use App\Exports\DataLopExport;
 use App\Models\QeImportBatch;
 use App\Services\AdminDashboardService;
+use App\Services\DataLopService;
 use App\Services\GoogleSheetsAissSyncService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\View\View;
+use Maatwebsite\Excel\Facades\Excel;
+use Symfony\Component\HttpFoundation\BinaryFileResponse;
 use Throwable;
 
 class DashboardController extends Controller
@@ -72,6 +76,60 @@ class DashboardController extends Controller
                 ->latest('completed_at')
                 ->first(['status', 'completed_at']),
         ]);
+    }
+
+    public function aissLops(Request $request): JsonResponse
+    {
+        $filters = $this->validateAissLopFilters($request);
+        $lops = $this->dashboardService->aissLops($request->user(), $filters);
+
+        return response()->json([
+            'data' => $lops->items(),
+            'current_page' => $lops->currentPage(),
+            'last_page' => $lops->lastPage(),
+            'total' => $lops->total(),
+            'per_page' => $lops->perPage(),
+        ])->withHeaders(['Cache-Control' => 'private, no-store, no-cache, max-age=0, must-revalidate', 'Vary' => 'Cookie']);
+    }
+
+    public function exportAissLops(Request $request, DataLopService $dataLops): BinaryFileResponse
+    {
+        $filters = $this->validateAissLopFilters($request);
+        $query = $this->dashboardService->aissLopQuery($request->user(), $filters);
+        $status = strtolower(preg_replace('/[^a-z0-9]+/i', '-', $filters['aiss_status']) ?: 'semua');
+        $period = $filters['drilldown_month'] ?: (now('Asia/Jakarta')->format('Y').'-sep-des');
+
+        return Excel::download(
+            new DataLopExport($dataLops->rowsFromQuery($query)),
+            "data-lop-aiss-{$status}-{$period}.xlsx",
+            headers: ['Cache-Control' => 'private, no-store'],
+        );
+    }
+
+    /** Validate both dashboard filters and the selected cell's drill-down criteria. */
+    private function validateAissLopFilters(Request $request): array
+    {
+        $filters = $request->validate([
+            'budget_type' => ['required', 'in:CAPEX,OPEX'],
+            'aiss_status' => ['required', 'string', 'max:255'],
+            'drilldown_month' => ['nullable', 'date_format:Y-m'],
+            'branch_key' => ['nullable', 'string', 'max:300', 'regex:/^(branch:[0-9]+|legacy:.+)$/'],
+            'region' => ['nullable', 'string', 'max:255'],
+            'branch' => ['nullable', 'string', 'max:255'],
+            'program' => ['nullable', 'string', 'max:50'],
+            'status' => ['nullable', 'string', 'max:50'],
+            'period' => ['nullable', 'in:all,range,month'],
+            'month' => ['nullable', 'date_format:Y-m'],
+            'date_from' => ['nullable', 'date_format:Y-m-d'],
+            'date_to' => ['nullable', 'date_format:Y-m-d', 'after_or_equal:date_from'],
+            'page' => ['nullable', 'integer', 'min:1'],
+        ]);
+        $year = (int) now('Asia/Jakarta')->format('Y');
+        if (! empty($filters['drilldown_month']) && ! preg_match('/^'.$year.'-(09|10|11|12)$/', $filters['drilldown_month'])) {
+            abort(422, 'Bulan drill-down harus berada pada September sampai Desember tahun berjalan.');
+        }
+
+        return $filters;
     }
 
     public function startAissSync(GoogleSheetsAissSyncService $sync): JsonResponse
