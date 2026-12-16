@@ -176,7 +176,7 @@ class AdminDashboardService
             $filters['date_to'] ?? '',
         ]);
 
-        return 'dashboard:incident-coverage:v4:'.sha1($scope);
+        return 'dashboard:incident-coverage:v3:'.sha1($scope);
     }
 
     public function monitoringSummary(User $user, array $filters): array

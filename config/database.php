@@ -83,7 +83,6 @@ return [
             'search_path' => env('TICKET_DB_SCHEMA', 'public'),
             'sslmode' => env('TICKET_DB_SSLMODE', 'require'),
             'ticket_table' => env('TICKET_DB_TABLE', 'tickets'),
-            'ticket_obsolete_column' => env('TICKET_DB_OBSOLETE_COLUMN', 'is_obsolete'),
             'ticket_columns' => [
                 'id' => env('TICKET_DB_ID_COLUMN', 'id'),
                 'incident' => env('TICKET_DB_INCIDENT_COLUMN', 'incident'),
