@@ -52,6 +52,7 @@ class AissImportService
             if ($selected === null) {
                 throw new RuntimeException('Header AISS tidak sesuai. Gunakan B: ID IHLD, H: NAMA PROGRAM, L: STATUS, W: INCIDENT.');
             }
+            $hasSourceRowNumbers = $this->reader->normalizeHeader((string) $selected->getCell('A'.$headerRow)->getValue()) === 'source_row_number';
             if ($selected->getHighestDataRow() - $headerRow > 10000) {
                 throw new RuntimeException('Maksimal 10.000 baris setelah header. Pecah file AISS menjadi beberapa upload.');
             }
@@ -65,7 +66,8 @@ class AissImportService
                     $data[$key] = trim((string) $cell->getValue());
                 }
                 if (implode('', $data) !== '') {
-                    $rows[] = ['row_number' => $r, 'data' => $data, 'formula' => $formula];
+                    $sourceRowNumber = $hasSourceRowNumbers ? (int) $selected->getCell('A'.$r)->getValue() : $r;
+                    $rows[] = ['row_number' => $sourceRowNumber > 0 ? $sourceRowNumber : $r, 'data' => $data, 'formula' => $formula];
                 }
             }
             if ($rows === []) {
@@ -99,7 +101,7 @@ class AissImportService
 
                 return;
             }
-            $batch->update(['total_rows' => count($parsed['rows']), 'metadata' => ['sheet' => $parsed['sheet'], 'processed_rows' => 0, 'skipped_rows' => 0]]);
+            $batch->update(['total_rows' => count($parsed['rows']), 'metadata' => [...($batch->metadata ?? []), 'sheet' => $parsed['sheet'], 'processed_rows' => 0, 'skipped_rows' => 0]]);
             $indexes = ['ihld_id' => [], 'nama_lop' => [], 'incident' => []];
             $wanted = [];
             foreach (array_keys($indexes) as $key) {

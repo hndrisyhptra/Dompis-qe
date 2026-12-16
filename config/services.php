@@ -35,4 +35,11 @@ return [
         ],
     ],
 
+    'aiss_google_sheets' => [
+        'spreadsheet_id' => env('AISS_GOOGLE_SHEET_ID', '1aM9UD5dUZRXThO4tawskJKMHf3ib4XMlaBVzY0oiL6M'),
+        'sheet_name' => env('AISS_GOOGLE_SHEET_TAB', 'DETAIL ALL LOP'),
+        'credentials_path' => env('AISS_GOOGLE_CREDENTIALS'),
+        'sync_user_id' => env('AISS_GOOGLE_SYNC_USER_ID'),
+    ],
+
 ];
