@@ -459,7 +459,15 @@
                     <h2 class="text-sm font-extrabold text-ink-900 dark:text-white">Status AISS</h2>
                     <p class="mt-1 text-xs text-ink-500 dark:text-ink-400">Unduh kedua tabel rangkuman sebagai gambar.</p>
                 </div>
-                <x-dashboard-capture-controls id="dashboard-aiss-image-format" label="Status AISS" x-show="aissSummaryLoaded" x-cloak />
+                <div class="flex flex-wrap items-center gap-2">
+                    <label class="sr-only" for="dashboard-aiss-budget-type">Jenis anggaran</label>
+                    <select id="dashboard-aiss-budget-type" x-model="aissBudgetType" @change="changeAissBudgetType()" :disabled="aissSummaryLoading"
+                            class="h-8 rounded-md border border-ink-200 bg-white px-2.5 text-xs font-bold text-ink-700 outline-none transition focus:border-brand-500 focus:ring-2 focus:ring-brand-500/20 disabled:opacity-60 dark:border-ink-700 dark:bg-ink-800 dark:text-ink-200">
+                        <option value="OPEX">OPEX</option>
+                        <option value="CAPEX">CAPEX</option>
+                    </select>
+                    <x-dashboard-capture-controls id="dashboard-aiss-image-format" label="Status AISS" x-show="aissSummaryLoaded" x-cloak />
+                </div>
             </div>
             <div id="dashboard-panel-aiss-content" x-html="aissSummaryHtml" x-show="!aissSummaryError"></div>
             <div x-show="aissSummaryLoading" class="rounded-md border border-ink-200 bg-white p-8 text-center text-sm text-ink-500 dark:border-ink-700 dark:bg-ink-900" role="status">Memuat rangkuman Status AISS dan RAB…</div>
@@ -485,7 +493,7 @@
         </div>
     </section>
 
-    <dialog x-ref="matrixModal" @click.self="close()" @keydown.escape.window="close()" aria-label="Detail LOP dashboard" class="m-auto max-h-[90vh] w-[min(1120px,calc(100%_-_1.5rem))] overflow-hidden rounded-md border border-ink-200 bg-white p-0 text-ink-900 shadow-2xl backdrop:bg-ink-950/60 dark:border-ink-700 dark:bg-ink-900 dark:text-white">
+    <dialog x-ref="matrixModal" @click.self="close()" @keydown.escape.window="close()" aria-label="Detail LOP dashboard" class="m-auto max-h-[90vh] w-[min(1120px,calc(100%-1.5rem))] overflow-hidden rounded-md border border-ink-200 bg-white p-0 text-ink-900 shadow-2xl backdrop:bg-ink-950/60 dark:border-ink-700 dark:bg-ink-900 dark:text-white">
         <div class="flex items-center justify-between gap-3 border-b border-ink-100 px-4 py-3 dark:border-ink-800 sm:px-5">
             <div class="min-w-0">
                 <h2 class="truncate text-sm font-semibold" x-text="title">Detail LOP</h2>
@@ -493,13 +501,13 @@
             </div>
             <button type="button" @click="close()" aria-label="Tutup detail" title="Tutup detail" class="grid h-9 w-9 shrink-0 place-items-center rounded-md border border-ink-200 text-ink-600 hover:bg-ink-50 focus-visible:outline-2 focus-visible:outline-brand-500 dark:border-ink-700 dark:text-ink-300 dark:hover:bg-ink-800"><svg aria-hidden="true" class="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="m6 6 12 12M18 6 6 18"/></svg></button>
         </div>
-        <div class="max-h-[calc(90vh_-_3.5rem)] overflow-y-auto p-4 sm:p-5">
+        <div class="max-h-[calc(90vh-3.5rem)] overflow-y-auto p-4 sm:p-5">
             <div x-show="loading" role="status" class="rounded-md border border-ink-200 bg-white p-8 text-center text-sm text-ink-500 dark:border-ink-700 dark:bg-ink-900 dark:text-ink-400">Memuat daftar LOP…</div>
             <div x-show="error" role="alert" x-cloak class="rounded-md border border-rose-200 bg-rose-50 p-4 text-sm text-rose-700 dark:border-rose-900/50 dark:bg-rose-950/20 dark:text-rose-300" x-text="error"></div>
             <p x-show="!loading && !error && rows.length === 0" role="status" x-cloak class="rounded-md border border-dashed border-ink-200 p-6 text-center text-sm text-ink-500 dark:border-ink-700 dark:text-ink-400">Tidak ada LOP pada kombinasi matrix ini.</p>
             <div x-show="!loading && !error && rows.length" x-cloak>
                 <div role="region" aria-label="Daftar LOP hasil matrix" tabindex="0" class="overflow-x-auto rounded-md border border-ink-100 focus-visible:outline-2 focus-visible:outline-brand-500 dark:border-ink-800">
-                    <table class="w-full min-w-[900px] table-fixed text-left text-xs">
+                    <table class="w-full min-w-225 table-fixed text-left text-xs">
                         <colgroup><col style="width: 17rem"><col style="width: 12rem"><col style="width: 11rem"><col style="width: 12rem"><col style="width: 9rem"><col style="width: 7rem"></colgroup>
                         <thead class="sticky top-0 bg-ink-50 text-[11px] font-bold uppercase tracking-wide text-ink-500 dark:bg-ink-800 dark:text-ink-300"><tr>
                             <th scope="col" class="px-3 py-3 text-center">LOP</th><th scope="col" class="px-3 py-3 text-center">Lokasi</th><th scope="col" class="px-3 py-3 text-center">Program</th><th scope="col" class="px-3 py-3 text-center">Teknisi</th><th scope="col" class="px-3 py-3 text-center">Status</th><th scope="col" class="px-3 py-3 text-center">Aksi</th>

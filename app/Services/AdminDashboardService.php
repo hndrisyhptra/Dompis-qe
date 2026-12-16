@@ -3,6 +3,7 @@
 namespace App\Services;
 
 use App\Enums\AdminScopeType;
+use App\Enums\LopBudgetType;
 use App\Enums\LopStatus;
 use App\Enums\ProgramType;
 use App\Enums\UserRole;
@@ -127,11 +128,11 @@ class AdminDashboardService
     }
 
     /**
-     * Ringkasan status AISS dan RAB per bulan reported_date, September–Desember
-     * pada tahun berjalan. Proyeksi BOQ dihitung bertahap agar tab ini tidak
+     * Ringkasan status AISS dan RAB per jenis anggaran, per bulan reported_date
+     * September–Desember pada tahun berjalan. Proyeksi BOQ dihitung bertahap agar tab ini tidak
      * membebani halaman Operational Overview sebelum diminta.
      *
-     * @return array{year: int, months: array<int, array{key: string, label: string}>, rows: array<int, array<string, mixed>>, totals: array<string, array{lops: int, rab: float}>, nokBranches: array<int, array<string, mixed>>, nokTotals: array<string, int>, nokRabTotal: float}
+     * @return array{year: int, budgetType: string, months: array<int, array{key: string, label: string}>, rows: array<int, array<string, mixed>>, totals: array<string, array{lops: int, rab: float}>, nokBranches: array<int, array<string, mixed>>, nokTotals: array<string, int>, nokRabTotal: float}
      */
     public function aissSummary(User $user, array $filters = []): array
     {
@@ -165,9 +166,11 @@ class AdminDashboardService
         }
 
         $filterState = $this->normalizeFilters($user->hasRole(UserRole::SUPER_ADMIN), $filters);
+        $budgetType = LopBudgetType::tryFrom((string) ($filters['budget_type'] ?? '')) ?? LopBudgetType::OPEX;
         $query = $this->scopedLops($user);
         $this->applyFilters($query, $filterState);
-        $query->whereBetween('qe_lops.reported_date', [sprintf('%04d-09-01', $year), sprintf('%04d-12-31', $year)])
+        $query->where('qe_lops.budget_type', $budgetType->value)
+            ->whereBetween('qe_lops.reported_date', [sprintf('%04d-09-01', $year), sprintf('%04d-12-31', $year)])
             ->with(['branchRef']);
 
         $query->chunkById(100, function (EloquentCollection $lops) use (&$rows, &$totals, &$nokBranches, &$nokTotals, &$nokRabTotal, $monthDefinitions): void {
@@ -219,6 +222,7 @@ class AdminDashboardService
 
         return [
             'year' => $year,
+            'budgetType' => $budgetType->value,
             'months' => $months,
             'rows' => $orderedRows,
             'totals' => $totals,

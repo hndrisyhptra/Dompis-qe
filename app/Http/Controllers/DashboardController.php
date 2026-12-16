@@ -52,6 +52,7 @@ class DashboardController extends Controller
             'branch' => ['nullable', 'string', 'max:255'],
             'program' => ['nullable', 'string', 'max:50'],
             'status' => ['nullable', 'string', 'max:50'],
+            'budget_type' => ['nullable', 'in:CAPEX,OPEX'],
             'period' => ['nullable', 'in:all,range,month'],
             'month' => ['nullable', 'date_format:Y-m'],
             'date_from' => ['nullable', 'date_format:Y-m-d'],

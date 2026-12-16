@@ -4,7 +4,7 @@
     <section class="overflow-hidden rounded-md border border-ink-100 bg-white shadow-sm dark:border-ink-800 dark:bg-ink-900">
         <div class="border-b border-ink-100 p-5 dark:border-ink-800">
             <h2 class="text-sm font-extrabold text-ink-900 dark:text-white">Report QE Dompis vs Status AISS · {{ $aissSummary['year'] }}</h2>
-            <p class="mt-1 text-xs leading-5 text-ink-500 dark:text-ink-400">LOP dikelompokkan menurut bulan reported date. NOK berarti Status AISS kosong. RAB dijumlahkan dari nilai BOQ yang digunakan aplikasi.</p>
+            <p class="mt-1 text-xs leading-5 text-ink-500 dark:text-ink-400">Hanya LOP {{ $aissSummary['budgetType'] }}, dikelompokkan menurut bulan reported date. NOK berarti Status AISS kosong. RAB dijumlahkan dari nilai BOQ yang digunakan aplikasi.</p>
         </div>
         <div class="overflow-x-auto">
             <table class="w-full min-w-250 border-separate border-spacing-0 text-xs">
@@ -56,7 +56,7 @@
     <section class="overflow-hidden rounded-md border border-ink-100 bg-white shadow-sm dark:border-ink-800 dark:bg-ink-900">
         <div class="border-b border-ink-100 p-5 dark:border-ink-800">
             <h2 class="text-sm font-extrabold text-ink-900 dark:text-white">LOP NOK per Branch · {{ $aissSummary['year'] }}</h2>
-            <p class="mt-1 text-xs leading-5 text-ink-500 dark:text-ink-400">Rangkuman LOP tanpa Status AISS berdasarkan Branch dan bulan reported date.</p>
+            <p class="mt-1 text-xs leading-5 text-ink-500 dark:text-ink-400">Rangkuman LOP {{ $aissSummary['budgetType'] }} tanpa Status AISS berdasarkan Branch dan bulan reported date.</p>
         </div>
         <div class="overflow-x-auto">
             <table class="w-full min-w-150 border-separate border-spacing-0 text-xs">

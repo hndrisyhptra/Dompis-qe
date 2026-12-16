@@ -2057,6 +2057,7 @@ window.dashboardMatrixModal = (
     aissSummaryLoaded: false,
     aissSummaryLoading: false,
     aissSummaryError: "",
+    aissBudgetType: "OPEX",
     init() {
         this.loadIncidentCoverage();
         if (this.dashboardTab === "summary") {
@@ -2195,6 +2196,7 @@ window.dashboardMatrixModal = (
                     url.searchParams.set(key, value);
                 }
             });
+            url.searchParams.set("budget_type", this.aissBudgetType);
             const response = await fetch(url, {
                 headers: {
                     Accept: "text/html",
@@ -2212,6 +2214,11 @@ window.dashboardMatrixModal = (
         } finally {
             this.aissSummaryLoading = false;
         }
+    },
+    changeAissBudgetType() {
+        this.aissSummaryLoaded = false;
+        this.aissSummaryHtml = "";
+        this.loadAissSummary();
     },
     async loadMonitoringSummary() {
         if (
