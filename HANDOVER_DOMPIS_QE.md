@@ -1522,3 +1522,7 @@ Setiap angka pada tiga tabel dapat diklik. Anchor menyimpan URL endpoint `incide
 ## 17. Koreksi filter obsolete monitoring tiket
 
 16 Desember 2026 — Filter `is_obsolete = false` yang sempat ditambahkan pada query bersama `TicketSource` dikembalikan setelah jumlah tiket pada monitoring turun drastis. Query kembali menghitung tiket dari tiga kelompok existing: INFRACARE, PREMAN, dan semua jenis yang mengandung GAMAS, tanpa filter obsolete tambahan. Versi cache coverage juga kembali ke v3 agar mengikuti semantik hitungan sebelumnya. Tidak ada perubahan schema atau data sumber.
+
+## 18. Ringkasan Status AISS pada Operational Overview
+
+16 Desember 2026 — Tab **Status AISS** memuat dua tabel September–Desember tahun berjalan: status AISS (LOP dan RAB) per bulan reported_date, serta jumlah LOP NOK (status AISS null/kosong) dan total RAB per Branch. Status AISS terkini pada LOP dikelompokkan menurut bulan reported_date. RAB memakai `LopBoqValueService`, sama dengan nilai BOQ yang digunakan ekspor Data LOP. Endpoint tabel dipanggil saat tab dibuka agar ringkasan BOQ tidak menambah beban pada dashboard utama. Scope wilayah dan filter dashboard tetap diterapkan. Tidak ada migration atau perubahan data operasional.

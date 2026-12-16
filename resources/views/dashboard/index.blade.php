@@ -8,7 +8,7 @@
     $matrixScopeFilters = array_filter($filters, fn ($value, $key) => $key === 'period' ? $value !== 'all' : $value !== '', ARRAY_FILTER_USE_BOTH);
 @endphp
 
-<div class="mx-auto max-w-7xl space-y-6" x-data="dashboardMatrixModal(@js(route('dashboard.matrix-lops', [], false)), @js($dashboardTab), @js(route('dashboard.monitoring-summary', [], false)), @js($filters), @js($dashboardDate), @js($incidentCoverageEndpoint))">
+<div class="mx-auto max-w-7xl space-y-6" x-data="dashboardMatrixModal(@js(route('dashboard.matrix-lops', [], false)), @js($dashboardTab), @js(route('dashboard.monitoring-summary', [], false)), @js($filters), @js($dashboardDate), @js($incidentCoverageEndpoint), @js(route('dashboard.aiss-summary', [], false)))">
     <header class="flex flex-col gap-4 xl:flex-row xl:items-end xl:justify-between">
         <div>
             <div class="flex flex-wrap items-center gap-2">
@@ -196,7 +196,7 @@
     </section>
 
     <nav role="tablist" aria-label="Tampilan dashboard" class="flex w-fit gap-1 rounded-md border border-ink-200 bg-ink-100 p-1 dark:border-ink-700 dark:bg-ink-800">
-        @foreach (['status' => 'Status LOP', 'summary' => 'Summary'] as $key => $label)
+        @foreach (['status' => 'Status LOP', 'aiss' => 'Status AISS', 'summary' => 'Summary'] as $key => $label)
             <button type="button" id="dashboard-tab-{{ $key }}" role="tab" aria-controls="dashboard-panel-{{ $key }}"
                 :aria-selected="dashboardTab === '{{ $key }}'" :tabindex="dashboardTab === '{{ $key }}' ? 0 : -1"
                 @click="selectTab('{{ $key }}')" @keydown.arrow-right.prevent="nextTab(1)" @keydown.arrow-left.prevent="nextTab(-1)"
@@ -452,6 +452,15 @@
                 @endif
             </div>
         </article>
+
+        <div id="dashboard-panel-aiss" role="tabpanel" aria-labelledby="dashboard-tab-aiss" x-show="dashboardTab === 'aiss'" x-cloak>
+            <div x-html="aissSummaryHtml" x-show="!aissSummaryError"></div>
+            <div x-show="aissSummaryLoading" class="rounded-md border border-ink-200 bg-white p-8 text-center text-sm text-ink-500 dark:border-ink-700 dark:bg-ink-900" role="status">Memuat rangkuman Status AISS dan RAB…</div>
+            <div x-show="aissSummaryError" class="rounded-md border border-rose-200 bg-rose-50 p-5 text-center text-sm text-rose-700 dark:border-rose-900/50 dark:bg-rose-950/20 dark:text-rose-300" role="alert">
+                <p x-text="aissSummaryError"></p>
+                <button type="button" @click="aissSummaryLoaded = false; loadAissSummary()" class="mt-3 rounded-md border border-rose-300 px-3 py-2 text-xs font-bold dark:border-rose-800">Coba lagi</button>
+            </div>
+        </div>
 
         <div id="dashboard-panel-summary" role="tabpanel" aria-labelledby="dashboard-tab-summary" x-show="dashboardTab === 'summary'" x-cloak>
             @if ($dashboardTab === 'summary')

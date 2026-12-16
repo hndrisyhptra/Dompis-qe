@@ -70,6 +70,9 @@ Route::get('/dashboard', [DashboardController::class, 'index'])
 Route::get('/dashboard/incident-coverage', [DashboardController::class, 'incidentCoverage'])
     ->middleware(['auth', 'role:SUPER_ADMIN,ADMIN'])
     ->name('dashboard.incident-coverage');
+Route::get('/dashboard/aiss-summary', [DashboardController::class, 'aissSummary'])
+    ->middleware(['auth', 'role:SUPER_ADMIN,ADMIN'])
+    ->name('dashboard.aiss-summary');
 Route::get('/dashboard/monitoring-summary', [DashboardController::class, 'monitoringSummary'])
     ->middleware(['auth', 'role:SUPER_ADMIN,ADMIN'])
     ->name('dashboard.monitoring-summary');

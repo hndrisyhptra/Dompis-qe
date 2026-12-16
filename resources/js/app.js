@@ -2039,6 +2039,7 @@ window.dashboardMatrixModal = (
     monitoringFilters = {},
     monitoringDate = "",
     incidentCoverageEndpoint = "",
+    aissSummaryEndpoint = "",
 ) => ({
     dashboardTab: initialTab,
     monitoringSummaryEndpoint,
@@ -2051,10 +2052,17 @@ window.dashboardMatrixModal = (
     incidentCoverageEndpoint,
     incidentCoverageLoaded: false,
     incidentCoverageLoading: false,
+    aissSummaryEndpoint,
+    aissSummaryHtml: "",
+    aissSummaryLoaded: false,
+    aissSummaryLoading: false,
+    aissSummaryError: "",
     init() {
         this.loadIncidentCoverage();
         if (this.dashboardTab === "summary") {
             this.loadMonitoringSummary();
+        } else if (this.dashboardTab === "aiss") {
+            this.loadAissSummary();
         }
     },
     async loadIncidentCoverage() {
@@ -2165,6 +2173,44 @@ window.dashboardMatrixModal = (
         window.history.replaceState({}, "", url);
         if (tab === "summary") {
             this.loadMonitoringSummary();
+        } else if (tab === "aiss") {
+            this.loadAissSummary();
+        }
+    },
+    async loadAissSummary() {
+        if (
+            this.aissSummaryLoaded ||
+            this.aissSummaryLoading ||
+            !this.aissSummaryEndpoint
+        ) {
+            return;
+        }
+
+        this.aissSummaryLoading = true;
+        this.aissSummaryError = "";
+        try {
+            const url = new URL(this.aissSummaryEndpoint, window.location.origin);
+            Object.entries(this.monitoringFilters || {}).forEach(([key, value]) => {
+                if (value !== "" && value !== null && value !== undefined) {
+                    url.searchParams.set(key, value);
+                }
+            });
+            const response = await fetch(url, {
+                headers: {
+                    Accept: "text/html",
+                    "X-Requested-With": "XMLHttpRequest",
+                },
+            });
+            if (!response.ok) {
+                throw new Error("Ringkasan Status AISS gagal dimuat.");
+            }
+
+            this.aissSummaryHtml = await response.text();
+            this.aissSummaryLoaded = true;
+        } catch (error) {
+            this.aissSummaryError = error?.message || "Ringkasan Status AISS gagal dimuat.";
+        } finally {
+            this.aissSummaryLoading = false;
         }
     },
     async loadMonitoringSummary() {
@@ -2214,7 +2260,7 @@ window.dashboardMatrixModal = (
         }
     },
     nextTab(direction) {
-        const tabs = ["status", "summary"];
+        const tabs = ["status", "aiss", "summary"];
         const tab =
             tabs[
                 (tabs.indexOf(this.dashboardTab) + direction + tabs.length) %

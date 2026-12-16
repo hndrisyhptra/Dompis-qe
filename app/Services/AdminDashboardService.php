@@ -10,6 +10,7 @@ use App\Models\Branch;
 use App\Models\QeLop;
 use App\Models\User;
 use App\Support\DashboardMatrixMetrics;
+use Illuminate\Database\Eloquent\Collection as EloquentCollection;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Support\Facades\Cache;
 
@@ -20,6 +21,7 @@ class AdminDashboardService
         private readonly LopVisibilityService $visibility,
         private readonly DashboardProgramMatrixService $programMatrix,
         private readonly TicketCoverageService $ticketCoverage,
+        private readonly LopBoqValueService $boqValues,
     ) {}
 
     public function dashboard(User $user, array $filters): array
@@ -85,7 +87,7 @@ class AdminDashboardService
             ];
         })->all();
 
-        $dashboardTab = in_array($filters['tab'] ?? '', ['status', 'summary'], true) ? $filters['tab'] : 'status';
+        $dashboardTab = in_array($filters['tab'] ?? '', ['status', 'aiss', 'summary'], true) ? $filters['tab'] : 'status';
         $dashboardDate = $filters['date'] ?? now('Asia/Jakarta')->toDateString();
         $summaryData = $dashboardTab === 'summary'
             ? $this->monitoringSummary($user, [...$filterState, 'date' => $dashboardDate])
@@ -121,6 +123,108 @@ class AdminDashboardService
             'filters' => $filterState,
             'regions' => Branch::query()->whereNotNull('region')->distinct()->orderBy('region')->pluck('region'),
             'branches' => Branch::query()->orderBy('region')->orderBy('name')->get(),
+        ];
+    }
+
+    /**
+     * Ringkasan status AISS dan RAB per bulan reported_date, September–Desember
+     * pada tahun berjalan. Proyeksi BOQ dihitung bertahap agar tab ini tidak
+     * membebani halaman Operational Overview sebelum diminta.
+     *
+     * @return array{year: int, months: array<int, array{key: string, label: string}>, rows: array<int, array<string, mixed>>, totals: array<string, array{lops: int, rab: float}>, nokBranches: array<int, array<string, mixed>>, nokTotals: array<string, int>, nokRabTotal: float}
+     */
+    public function aissSummary(User $user, array $filters = []): array
+    {
+        $year = (int) now('Asia/Jakarta')->format('Y');
+        $monthDefinitions = [
+            sprintf('%04d-09', $year) => 'SEPT',
+            sprintf('%04d-10', $year) => 'OKT',
+            sprintf('%04d-11', $year) => 'NOV',
+            sprintf('%04d-12', $year) => 'DES',
+        ];
+        $months = collect($monthDefinitions)->map(fn (string $label, string $key) => compact('key', 'label'))->values()->all();
+        $rows = [];
+        $totals = [];
+        $nokBranches = [];
+        $nokTotals = array_fill_keys(array_keys($monthDefinitions), 0);
+        $nokRabTotal = 0.0;
+
+        foreach ($monthDefinitions as $month => $label) {
+            $totals[$month] = ['lops' => 0, 'rab' => 0.0];
+        }
+
+        $statusOrder = [
+            'APPROVED MAINTENANCE', 'CLOSE', 'DRM TIF', 'FINISH', 'IN PROGRESS',
+            'PREPARING', 'REKONSILIASI', 'REVIEW MAINTENANCE RETURN', 'REVIEW RAM RETURN', 'SUBMIT', 'NOK',
+        ];
+        foreach ($statusOrder as $status) {
+            $rows[$status] = ['label' => $status, 'months' => [], 'total_lops' => 0, 'total_rab' => 0.0];
+            foreach ($monthDefinitions as $month => $label) {
+                $rows[$status]['months'][$month] = ['lops' => 0, 'rab' => 0.0];
+            }
+        }
+
+        $filterState = $this->normalizeFilters($user->hasRole(UserRole::SUPER_ADMIN), $filters);
+        $query = $this->scopedLops($user);
+        $this->applyFilters($query, $filterState);
+        $query->whereBetween('qe_lops.reported_date', [sprintf('%04d-09-01', $year), sprintf('%04d-12-31', $year)])
+            ->with(['branchRef']);
+
+        $query->chunkById(100, function (EloquentCollection $lops) use (&$rows, &$totals, &$nokBranches, &$nokTotals, &$nokRabTotal, $monthDefinitions): void {
+            $boqSummaries = $this->boqValues->summarizeMany($lops);
+
+            foreach ($lops as $lop) {
+                $month = substr((string) $lop->reported_date, 0, 7);
+                if (! array_key_exists($month, $monthDefinitions)) {
+                    continue;
+                }
+
+                $status = mb_strtoupper(trim((string) $lop->status_aiss));
+                $status = $status === '' ? 'NOK' : $status;
+                if (! array_key_exists($status, $rows)) {
+                    $rows[$status] = ['label' => $status, 'months' => [], 'total_lops' => 0, 'total_rab' => 0.0];
+                    foreach ($monthDefinitions as $key => $label) {
+                        $rows[$status]['months'][$key] = ['lops' => 0, 'rab' => 0.0];
+                    }
+                }
+
+                $rab = (float) ($boqSummaries->get($lop->getKey())['grand_total'] ?? 0);
+                $rows[$status]['months'][$month]['lops']++;
+                $rows[$status]['months'][$month]['rab'] += $rab;
+                $rows[$status]['total_lops']++;
+                $rows[$status]['total_rab'] += $rab;
+                $totals[$month]['lops']++;
+                $totals[$month]['rab'] += $rab;
+
+                if ($status === 'NOK') {
+                    $branch = trim((string) ($lop->branchRef?->name ?: $lop->branch)) ?: 'BRANCH BELUM TERDATA';
+                    $branchKey = $lop->branch_id !== null
+                        ? 'branch:'.$lop->branch_id
+                        : 'legacy:'.mb_strtoupper($branch);
+                    $nokBranches[$branchKey] ??= ['label' => $branch, 'months' => array_fill_keys(array_keys($monthDefinitions), 0), 'total' => 0, 'rab' => 0.0];
+                    $nokBranches[$branchKey]['months'][$month]++;
+                    $nokBranches[$branchKey]['total']++;
+                    $nokBranches[$branchKey]['rab'] += $rab;
+                    $nokTotals[$month]++;
+                    $nokRabTotal += $rab;
+                }
+            }
+        }, 'qe_lops.id_qe_lops', 'id_qe_lops');
+
+        $orderedRows = collect($rows)->sortBy(function (array $row, string $key) use ($statusOrder): array {
+            $position = array_search($key, $statusOrder, true);
+
+            return [$position === false ? 10 : $position, $row['label']];
+        })->values()->all();
+
+        return [
+            'year' => $year,
+            'months' => $months,
+            'rows' => $orderedRows,
+            'totals' => $totals,
+            'nokBranches' => collect($nokBranches)->sortBy('label', SORT_NATURAL | SORT_FLAG_CASE)->values()->all(),
+            'nokTotals' => $nokTotals,
+            'nokRabTotal' => $nokRabTotal,
         ];
     }
 

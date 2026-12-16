@@ -15,7 +15,7 @@ class DashboardController extends Controller
     {
         $request->validate([
             'date' => ['nullable', 'date_format:Y-m-d', 'before_or_equal:'.now('Asia/Jakarta')->toDateString()],
-            'tab' => ['nullable', 'in:status,summary'],
+            'tab' => ['nullable', 'in:status,aiss,summary'],
             'program' => ['nullable', 'string', 'max:50'],
             'period' => ['nullable', 'in:all,range,month'],
             'month' => ['nullable', 'date_format:Y-m'],
@@ -43,6 +43,24 @@ class DashboardController extends Controller
                 'Cache-Control' => 'private, no-store, no-cache, max-age=0, must-revalidate',
                 'Vary' => 'Cookie',
             ]);
+    }
+
+    public function aissSummary(Request $request): View
+    {
+        $filters = $request->validate([
+            'region' => ['nullable', 'string', 'max:255'],
+            'branch' => ['nullable', 'string', 'max:255'],
+            'program' => ['nullable', 'string', 'max:50'],
+            'status' => ['nullable', 'string', 'max:50'],
+            'period' => ['nullable', 'in:all,range,month'],
+            'month' => ['nullable', 'date_format:Y-m'],
+            'date_from' => ['nullable', 'date_format:Y-m-d'],
+            'date_to' => ['nullable', 'date_format:Y-m-d', 'after_or_equal:date_from'],
+        ]);
+
+        return view('dashboard.partials.aiss-summary', [
+            'aissSummary' => $this->dashboardService->aissSummary($request->user(), $filters),
+        ]);
     }
 
     public function monitoringSummary(Request $request): View

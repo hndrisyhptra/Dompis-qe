@@ -1,0 +1,100 @@
+@php($formatAissNumber = fn ($value) => number_format((float) $value, 0, ',', '.'))
+
+<div class="space-y-6">
+    <section class="overflow-hidden rounded-md border border-ink-100 bg-white shadow-sm dark:border-ink-800 dark:bg-ink-900">
+        <div class="border-b border-ink-100 p-5 dark:border-ink-800">
+            <h2 class="text-sm font-extrabold text-ink-900 dark:text-white">Report QE Dompis vs Status AISS · {{ $aissSummary['year'] }}</h2>
+            <p class="mt-1 text-xs leading-5 text-ink-500 dark:text-ink-400">LOP dikelompokkan menurut bulan reported date. NOK berarti Status AISS kosong. RAB dijumlahkan dari nilai BOQ yang digunakan aplikasi.</p>
+        </div>
+        <div class="overflow-x-auto">
+            <table class="w-full min-w-250 border-separate border-spacing-0 text-xs">
+                <thead class="bg-ink-50 text-ink-600 dark:bg-ink-800/80 dark:text-ink-300">
+                    <tr>
+                        <th rowspan="2" class="sticky left-0 z-10 min-w-60 border-b border-r border-ink-200 bg-ink-50 px-3 py-3 text-left text-[10px] font-extrabold uppercase tracking-wide dark:border-ink-700 dark:bg-ink-800">Status AISS</th>
+                        @foreach ($aissSummary['months'] as $month)
+                            <th colspan="2" class="border-b border-r border-sky-100 bg-sky-50 px-2 py-2 text-center text-[10px] font-extrabold uppercase tracking-wide text-sky-800 dark:border-sky-900/50 dark:bg-sky-950/30 dark:text-sky-200">{{ $month['label'] }}</th>
+                        @endforeach
+                        <th rowspan="2" class="min-w-24 border-b border-r border-ink-200 bg-ink-100 px-2 py-3 text-center text-[10px] font-extrabold uppercase tracking-wide text-ink-700 dark:border-ink-700 dark:bg-ink-700 dark:text-ink-100">Total LOP</th>
+                        <th rowspan="2" class="min-w-32 border-b border-ink-200 bg-ink-100 px-2 py-3 text-center text-[10px] font-extrabold uppercase tracking-wide text-ink-700 dark:border-ink-700 dark:bg-ink-700 dark:text-ink-100">Total RAB</th>
+                    </tr>
+                    <tr class="bg-ink-50 text-ink-500 dark:bg-ink-800 dark:text-ink-300">
+                        @foreach ($aissSummary['months'] as $month)
+                            <th class="min-w-20 border-r border-sky-100 bg-sky-50/70 px-2 py-2 text-center text-[10px] font-extrabold text-sky-800 dark:border-sky-900/50 dark:bg-sky-950/20 dark:text-sky-200">LOP</th>
+                            <th class="min-w-28 border-r border-sky-100 bg-sky-50/70 px-2 py-2 text-center text-[10px] font-extrabold text-sky-800 dark:border-sky-900/50 dark:bg-sky-950/20 dark:text-sky-200">RAB</th>
+                        @endforeach
+                    </tr>
+                </thead>
+                <tbody class="divide-y divide-ink-100 dark:divide-ink-800">
+                    @foreach ($aissSummary['rows'] as $row)
+                        <tr class="{{ $row['label'] === 'NOK' ? 'bg-rose-50/70 font-bold text-rose-700 dark:bg-rose-950/20 dark:text-rose-300' : 'text-ink-700 dark:text-ink-200' }}">
+                            <th class="sticky left-0 border-r border-ink-100 bg-white px-3 py-2.5 text-left font-semibold dark:border-ink-800 dark:bg-ink-900 {{ $row['label'] === 'NOK' ? 'text-rose-700 dark:text-rose-300' : '' }}">{{ $row['label'] }}</th>
+                            @foreach ($aissSummary['months'] as $month)
+                                @php($cell = $row['months'][$month['key']])
+                                <td class="border-r border-ink-100 px-2 py-2.5 text-center tabular-nums dark:border-ink-800">{{ number_format($cell['lops']) }}</td>
+                                <td class="border-r border-ink-100 px-2 py-2.5 text-right tabular-nums dark:border-ink-800">{{ $formatAissNumber($cell['rab']) }}</td>
+                            @endforeach
+                            <td class="border-r border-ink-100 px-2 py-2.5 text-center font-bold tabular-nums dark:border-ink-800">{{ number_format($row['total_lops']) }}</td>
+                            <td class="px-2 py-2.5 text-right font-bold tabular-nums">{{ $formatAissNumber($row['total_rab']) }}</td>
+                        </tr>
+                    @endforeach
+                </tbody>
+                <tfoot class="bg-ink-100 font-extrabold text-ink-900 dark:bg-ink-800 dark:text-white">
+                    <tr>
+                        <th class="sticky left-0 border-r border-ink-200 bg-ink-100 px-3 py-3 text-left dark:border-ink-700 dark:bg-ink-800">Grand Total</th>
+                        @foreach ($aissSummary['months'] as $month)
+                            <td class="border-r border-ink-200 px-2 py-3 text-center tabular-nums dark:border-ink-700">{{ number_format($aissSummary['totals'][$month['key']]['lops']) }}</td>
+                            <td class="border-r border-ink-200 px-2 py-3 text-right tabular-nums dark:border-ink-700">{{ $formatAissNumber($aissSummary['totals'][$month['key']]['rab']) }}</td>
+                        @endforeach
+                        <td class="border-r border-ink-200 px-2 py-3 text-center tabular-nums dark:border-ink-700">{{ number_format(collect($aissSummary['totals'])->sum('lops')) }}</td>
+                        <td class="px-2 py-3 text-right tabular-nums">{{ $formatAissNumber(collect($aissSummary['totals'])->sum('rab')) }}</td>
+                    </tr>
+                </tfoot>
+            </table>
+        </div>
+    </section>
+
+    <section class="overflow-hidden rounded-md border border-ink-100 bg-white shadow-sm dark:border-ink-800 dark:bg-ink-900">
+        <div class="border-b border-ink-100 p-5 dark:border-ink-800">
+            <h2 class="text-sm font-extrabold text-ink-900 dark:text-white">LOP NOK per Branch · {{ $aissSummary['year'] }}</h2>
+            <p class="mt-1 text-xs leading-5 text-ink-500 dark:text-ink-400">Rangkuman LOP tanpa Status AISS berdasarkan Branch dan bulan reported date.</p>
+        </div>
+        <div class="overflow-x-auto">
+            <table class="w-full min-w-150 border-separate border-spacing-0 text-xs">
+                <thead class="bg-ink-50 text-ink-600 dark:bg-ink-800/80 dark:text-ink-300">
+                    <tr>
+                        <th class="sticky left-0 min-w-60 border-b border-r border-ink-200 bg-ink-50 px-3 py-3 text-left text-[10px] font-extrabold uppercase tracking-wide dark:border-ink-700 dark:bg-ink-800">Branch</th>
+                        @foreach ($aissSummary['months'] as $month)
+                            <th class="min-w-24 border-b border-r border-sky-100 bg-sky-50 px-3 py-3 text-center text-[10px] font-extrabold uppercase tracking-wide text-sky-800 dark:border-sky-900/50 dark:bg-sky-950/30 dark:text-sky-200">{{ $month['label'] }}</th>
+                        @endforeach
+                        <th class="min-w-24 border-b border-r border-ink-200 bg-ink-100 px-3 py-3 text-center text-[10px] font-extrabold uppercase tracking-wide text-ink-700 dark:border-ink-700 dark:bg-ink-700 dark:text-ink-100">Total LOP</th>
+                        <th class="min-w-32 border-b border-ink-200 bg-ink-100 px-3 py-3 text-center text-[10px] font-extrabold uppercase tracking-wide text-ink-700 dark:border-ink-700 dark:bg-ink-700 dark:text-ink-100">Total RAB</th>
+                    </tr>
+                </thead>
+                <tbody class="divide-y divide-ink-100 dark:divide-ink-800">
+                    @forelse ($aissSummary['nokBranches'] as $branch)
+                        <tr class="text-ink-700 dark:text-ink-200">
+                            <th class="sticky left-0 border-r border-ink-100 bg-white px-3 py-2.5 text-left font-semibold dark:border-ink-800 dark:bg-ink-900">{{ $branch['label'] }}</th>
+                            @foreach ($aissSummary['months'] as $month)
+                                <td class="border-r border-ink-100 px-3 py-2.5 text-center tabular-nums dark:border-ink-800">{{ number_format($branch['months'][$month['key']]) }}</td>
+                            @endforeach
+                            <td class="border-r border-ink-100 px-3 py-2.5 text-center font-bold tabular-nums dark:border-ink-800">{{ number_format($branch['total']) }}</td>
+                            <td class="px-3 py-2.5 text-right font-bold tabular-nums">{{ $formatAissNumber($branch['rab']) }}</td>
+                        </tr>
+                    @empty
+                        <tr><td colspan="{{ count($aissSummary['months']) + 3 }}" class="px-4 py-8 text-center text-ink-400">Tidak ada LOP NOK pada periode ini.</td></tr>
+                    @endforelse
+                </tbody>
+                <tfoot class="bg-ink-100 font-extrabold text-ink-900 dark:bg-ink-800 dark:text-white">
+                    <tr>
+                        <th class="sticky left-0 border-r border-ink-200 bg-ink-100 px-3 py-3 text-left dark:border-ink-700 dark:bg-ink-800">Grand Total</th>
+                        @foreach ($aissSummary['months'] as $month)
+                            <td class="border-r border-ink-200 px-3 py-3 text-center tabular-nums dark:border-ink-700">{{ number_format($aissSummary['nokTotals'][$month['key']]) }}</td>
+                        @endforeach
+                        <td class="border-r border-ink-200 px-3 py-3 text-center tabular-nums dark:border-ink-700">{{ number_format(array_sum($aissSummary['nokTotals'])) }}</td>
+                        <td class="px-3 py-3 text-right tabular-nums">{{ $formatAissNumber($aissSummary['nokRabTotal']) }}</td>
+                    </tr>
+                </tfoot>
+            </table>
+        </div>
+    </section>
+</div>
