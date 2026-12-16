@@ -453,8 +453,15 @@
             </div>
         </article>
 
-        <div id="dashboard-panel-aiss" role="tabpanel" aria-labelledby="dashboard-tab-aiss" x-show="dashboardTab === 'aiss'" x-cloak>
-            <div x-html="aissSummaryHtml" x-show="!aissSummaryError"></div>
+        <div id="dashboard-panel-aiss" role="tabpanel" aria-labelledby="dashboard-tab-aiss" x-show="dashboardTab === 'aiss'" x-cloak x-data="dashboardRegionCapture('Status AISS', '#dashboard-panel-aiss-content')">
+            <div class="mb-4 flex flex-col gap-3 rounded-md border border-ink-100 bg-white p-4 shadow-sm dark:border-ink-800 dark:bg-ink-900 sm:flex-row sm:items-center sm:justify-between">
+                <div>
+                    <h2 class="text-sm font-extrabold text-ink-900 dark:text-white">Status AISS</h2>
+                    <p class="mt-1 text-xs text-ink-500 dark:text-ink-400">Unduh kedua tabel rangkuman sebagai gambar.</p>
+                </div>
+                <x-dashboard-capture-controls id="dashboard-aiss-image-format" label="Status AISS" x-show="aissSummaryLoaded" x-cloak />
+            </div>
+            <div id="dashboard-panel-aiss-content" x-html="aissSummaryHtml" x-show="!aissSummaryError"></div>
             <div x-show="aissSummaryLoading" class="rounded-md border border-ink-200 bg-white p-8 text-center text-sm text-ink-500 dark:border-ink-700 dark:bg-ink-900" role="status">Memuat rangkuman Status AISS dan RAB…</div>
             <div x-show="aissSummaryError" class="rounded-md border border-rose-200 bg-rose-50 p-5 text-center text-sm text-rose-700 dark:border-rose-900/50 dark:bg-rose-950/20 dark:text-rose-300" role="alert">
                 <p x-text="aissSummaryError"></p>
