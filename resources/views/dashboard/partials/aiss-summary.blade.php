@@ -2,9 +2,21 @@
 
 <div class="space-y-6">
     <section class="overflow-hidden rounded-md border border-ink-100 bg-white shadow-sm dark:border-ink-800 dark:bg-ink-900">
-        <div class="border-b border-ink-100 p-5 dark:border-ink-800">
-            <h2 class="text-sm font-extrabold text-ink-900 dark:text-white">Report QE Dompis vs Status AISS · {{ $aissSummary['year'] }}</h2>
-            <p class="mt-1 text-xs leading-5 text-ink-500 dark:text-ink-400">Hanya LOP {{ $aissSummary['budgetType'] }}, dikelompokkan menurut bulan reported date. NOK berarti Status AISS kosong. RAB dijumlahkan dari nilai BOQ yang digunakan aplikasi.</p>
+        <div class="flex flex-col gap-3 border-b border-ink-100 p-5 dark:border-ink-800 sm:flex-row sm:items-start sm:justify-between">
+            <div>
+                <h2 class="text-sm font-extrabold text-ink-900 dark:text-white">Report QE Dompis vs Status AISS · {{ $aissSummary['year'] }}</h2>
+                <p class="mt-1 text-xs leading-5 text-ink-500 dark:text-ink-400">Hanya LOP {{ $aissSummary['budgetType'] }}, dikelompokkan menurut bulan reported date. NOK berarti Status AISS kosong. RAB dijumlahkan dari nilai BOQ yang digunakan aplikasi.</p>
+            </div>
+            <div class="shrink-0 sm:text-right" aria-label="Waktu sinkronisasi Status AISS terakhir">
+                <p class="text-[10px] font-bold uppercase tracking-wide text-ink-400 dark:text-ink-500">Sinkronisasi terakhir</p>
+                @if ($lastAissSync?->completed_at)
+                    @php($syncStatus = match ($lastAissSync->status) { 'completed' => ['Berhasil', 'text-emerald-700 dark:text-emerald-300'], 'partial' => ['Parsial', 'text-amber-700 dark:text-amber-300'], 'failed' => ['Gagal', 'text-rose-700 dark:text-rose-300'], default => [$lastAissSync->status, 'text-ink-500 dark:text-ink-400'] })
+                    <p class="mt-1 text-xs font-bold text-ink-700 dark:text-ink-200">{{ $lastAissSync->completed_at->timezone('Asia/Jakarta')->format('d/m/Y H:i') }} WIB</p>
+                    <p class="mt-0.5 text-[10px] font-semibold {{ $syncStatus[1] }}">{{ $syncStatus[0] }}</p>
+                @else
+                    <p class="mt-1 text-xs font-semibold text-ink-400 dark:text-ink-500">Belum pernah sinkronisasi</p>
+                @endif
+            </div>
         </div>
         <div class="overflow-x-auto">
             <table class="w-full min-w-250 border-separate border-spacing-0 text-xs">

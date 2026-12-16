@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers;
 
+use App\Models\QeImportBatch;
 use App\Services\AdminDashboardService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -61,6 +62,12 @@ class DashboardController extends Controller
 
         return view('dashboard.partials.aiss-summary', [
             'aissSummary' => $this->dashboardService->aissSummary($request->user(), $filters),
+            'lastAissSync' => QeImportBatch::query()
+                ->where('type', 'aiss')
+                ->where('metadata->source', 'google_sheets')
+                ->whereNotNull('completed_at')
+                ->latest('completed_at')
+                ->first(['status', 'completed_at']),
         ]);
     }
 
