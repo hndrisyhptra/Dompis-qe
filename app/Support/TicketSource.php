@@ -27,10 +27,18 @@ class TicketSource
     /** Return a query builder for the configured, read-only source table. */
     public static function query(): Builder
     {
-        return DB::connection('mysql_dompis')->table(self::identifier(
+        $connection = DB::connection('mysql_dompis');
+        $query = $connection->table(self::identifier(
             (string) config('database.connections.mysql_dompis.ticket_table', 'tickets'),
             'tabel',
         ));
+        $obsoleteColumn = config('database.connections.mysql_dompis.ticket_obsolete_column');
+
+        if (is_string($obsoleteColumn) && trim($obsoleteColumn) !== '') {
+            $query->where(self::identifier($obsoleteColumn, 'kolom status obsolete'), false);
+        }
+
+        return $query;
     }
 
     public static function column(string $name): string

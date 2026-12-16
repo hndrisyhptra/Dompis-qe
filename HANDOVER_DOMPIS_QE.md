@@ -1518,3 +1518,7 @@ Setiap angka pada tiga tabel dapat diklik. Anchor menyimpan URL endpoint `incide
 ## 16. Guard stepper teknisi sebelum BA Bongkar
 
 15 Desember 2026 — Stepper teknisi aktif kini mengikuti status lifecycle: status `picked_up` hanya membuka reservasi (Step 1), `survey` membuka sampai Step 3, dan `progress` membuka sampai tahap workflow yang diizinkan oleh kelengkapan data. Karena itu Step 6 BA Bongkar tidak dapat dibuka sebelum transisi status melalui aksi Lanjut Progress; permintaan langsung ke step yang terkunci dikembalikan ke tahap maksimum dengan pesan. Mode review read-only tetap membuka seluruh tahap. Tidak ada perubahan schema atau data operasional.
+
+## 17. Filter tiket obsolete pada sumber monitoring
+
+16 Desember 2026 — Query melalui `TicketSource::query()` mengecualikan baris `is_obsolete = true` pada sumber tiket; nama kolom dapat dikonfigurasi melalui `TICKET_DB_OBSOLETE_COLUMN` dan dapat dikosongkan untuk sumber lama yang tidak memiliki penanda tersebut. Filter terpusat berlaku bagi Operational Overview, Monitoring Incident/Exclude, lookup, dan sinkronisasi reported date supaya semua fitur membaca populasi tiket aktif yang sama. Cache coverage dashboard dinaikkan ke v4 agar hasil lama tidak bertahan setelah perubahan filter. Filter jenis tetap INFRACARE persis, PREMAN persis, dan semua jenis yang mengandung GAMAS. Tidak ada schema atau data sumber yang diubah.
