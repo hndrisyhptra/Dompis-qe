@@ -191,6 +191,7 @@ Route::middleware(['auth'])->prefix('lop')->name('lop.')->group(function () {
     Route::get('/history', [LopController::class, 'history'])->name('history');
     Route::get('/my-approvals', [MyApprovalController::class, 'index'])->middleware('role:ADMIN')->name('my-approvals');
     Route::get('/create', [LopController::class, 'create'])->name('create');
+    Route::get('/check-ihld', [LopController::class, 'checkIhld'])->middleware('role:SUPER_ADMIN,ADMIN')->name('check-ihld');
     Route::get('/ticket-lookup', [LopController::class, 'ticketLookup'])->name('ticket-lookup');
     Route::get('/manual-incident', [LopController::class, 'manualIncident'])->name('manual-incident');
     Route::get('/parse-datek', [LopController::class, 'parseDatek'])->name('parse-datek');

@@ -20,6 +20,7 @@ use App\Services\DatekParserService;
 use App\Services\EvidenceApprovalService;
 use App\Services\EvidenceArchiveService;
 use App\Services\EvidenceService;
+use App\Services\IhldIdConflictService;
 use App\Services\IncidentTicketValidationService;
 use App\Services\LopNamingService;
 use App\Services\LopService;
@@ -343,6 +344,24 @@ class LopController extends Controller
         return response()->json($this->datekParser->parse($data['summary'] ?? null));
     }
 
+    public function checkIhld(Request $request, IhldIdConflictService $ihldIds): JsonResponse
+    {
+        $this->authorize('create', QeLop::class);
+        $data = $request->validate([
+            'ihld_id' => ['required', 'string', 'max:100'],
+            'ignore_lop_id' => ['nullable', 'integer', 'min:1'],
+        ]);
+
+        $ignoreLopId = isset($data['ignore_lop_id']) ? (int) $data['ignore_lop_id'] : null;
+        if ($ignoreLopId !== null) {
+            $lop = QeLop::query()->findOrFail($ignoreLopId);
+            $this->authorize('update', $lop);
+        }
+
+        return response()->json($ihldIds->inspect($request->user(), $data['ihld_id'], $ignoreLopId))
+            ->withHeaders(['Cache-Control' => 'private, no-store, no-cache, max-age=0, must-revalidate', 'Vary' => 'Cookie']);
+    }
+
     public function store(StoreLopRequest $request): RedirectResponse
     {
         $data = $request->validated();
@@ -419,7 +438,7 @@ class LopController extends Controller
 
     public function update(UpdateLopRequest $request, QeLop $qe_lop): RedirectResponse
     {
-        $this->lopService->update($qe_lop, $request->validated());
+        $this->lopService->update($qe_lop, $request->validated(), $request->user());
         $qe_lop->refresh();
 
         $target = $qe_lop->status_lop === LopStatus::COMPLETED ? 'lop.history' : 'lop.index';

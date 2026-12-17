@@ -7,6 +7,7 @@ use App\Enums\LopSegment;
 use App\Enums\ProgramType;
 use App\Models\Branch;
 use App\Models\ServiceArea;
+use App\Services\IhldIdConflictService;
 use App\Services\LopVisibilityService;
 use App\Support\DatekRules;
 use Illuminate\Foundation\Http\FormRequest;
@@ -66,6 +67,18 @@ class UpdateLopRequest extends FormRequest
     public function withValidator($validator): void
     {
         $validator->after(function ($v) {
+            if ($this->filled('ihld_id') && ! $v->errors()->has('ihld_id')) {
+                $lop = $this->route('qe_lop');
+                $check = app(IhldIdConflictService::class)->inspect(
+                    $this->user(),
+                    (string) $this->input('ihld_id'),
+                    $lop?->getKey(),
+                );
+                if (! $check['available']) {
+                    $v->errors()->add('ihld_id', $check['message']);
+                }
+            }
+
             $area = trim((string) $this->input('area'));
             $branchName = trim((string) $this->input('branch'));
             $sto = mb_strtoupper(trim((string) $this->input('sto')));

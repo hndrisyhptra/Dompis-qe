@@ -38,6 +38,7 @@ class LopService
         private readonly BoqService $boqService,
         private readonly ManualIncidentService $manualIncident,
         private readonly IncidentReportedDateService $reportedDates,
+        private readonly IhldIdConflictService $ihldIds,
     ) {}
 
     /**
@@ -81,6 +82,8 @@ class LopService
         ?ServiceArea $resolvedServiceArea = null,
     ): QeLop {
         return DB::transaction(function () use ($data, $creator, $resolvedBranch, $resolvedServiceArea) {
+            $this->assertIhldIdAvailable($creator, $data['ihld_id'] ?? null);
+
             $normalizedSegment = $this->normalizeSegment($data['segment'] ?? null);
             if ($resolvedBranch !== null && $resolvedServiceArea !== null) {
                 $branch = $resolvedBranch;
@@ -128,8 +131,10 @@ class LopService
         });
     }
 
-    public function update(QeLop $lop, array $data): QeLop
+    public function update(QeLop $lop, array $data, User $actor): QeLop
     {
+        $this->assertIhldIdAvailable($actor, $data['ihld_id'] ?? null, $lop->getKey());
+
         $data['budget_type'] = ProgramType::from((string) $data['program_type'])->budgetType()->value;
         $normalizedSegment = $this->normalizeSegment($data['segment'] ?? null);
         $namingData = array_merge($data, ['segment' => $normalizedSegment]);
@@ -161,6 +166,18 @@ class LopService
         ]);
 
         return $lop->refresh();
+    }
+
+    private function assertIhldIdAvailable(User $actor, mixed $ihldId, ?int $ignoreLopId = null): void
+    {
+        if (blank($ihldId)) {
+            return;
+        }
+
+        $check = $this->ihldIds->inspect($actor, (string) $ihldId, $ignoreLopId);
+        if (! $check['available']) {
+            throw ValidationException::withMessages(['ihld_id' => $check['message']]);
+        }
     }
 
     /**

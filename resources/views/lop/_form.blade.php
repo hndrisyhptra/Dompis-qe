@@ -1,5 +1,5 @@
 <form method="POST" action="{{ $formAction }}" enctype="multipart/form-data"
-      x-data="lopForm({ validateIncident: {{ ($formMethod ?? 'POST') === 'POST' ? 'true' : 'false' }}, incidentTicketTypes: @js($incidentTicketTypes), initial: @js($initial), template: @js($nameTemplate), maxSegments: {{ \App\Enums\LopSegment::MAX_SELECTIONS }}, programCodes: @js($programCodes), segmentLabels: @js(collect($segments)->mapWithKeys(fn ($s) => [$s->value => $s->label()])), areas: @js($areas->map(fn($a) => ['code' => $a->code, 'name' => $a->name])), branches: @js($branches->map(fn($b) => ['name' => $b->name, 'region' => $b->region, 'region_id' => $b->region_id, 'area_id' => $b->regionRef?->area_id, 'area_code' => $b->regionRef?->area?->code])), serviceAreas: @js($serviceAreas->map(fn($sa) => ['workzone' => $sa->workzone, 'name' => $sa->name, 'branch' => $sa->branch?->name, 'branch_id' => $sa->branch_id])) })"
+      x-data="lopForm({ validateIncident: {{ ($formMethod ?? 'POST') === 'POST' ? 'true' : 'false' }}, ihldIdEndpoint: @js(route('lop.check-ihld', [], false)), ignoreIhldLopId: @js(isset($lop) ? $lop->getKey() : null), incidentTicketTypes: @js($incidentTicketTypes), initial: @js($initial), template: @js($nameTemplate), maxSegments: {{ \App\Enums\LopSegment::MAX_SELECTIONS }}, programCodes: @js($programCodes), segmentLabels: @js(collect($segments)->mapWithKeys(fn ($s) => [$s->value => $s->label()])), areas: @js($areas->map(fn($a) => ['code' => $a->code, 'name' => $a->name])), branches: @js($branches->map(fn($b) => ['name' => $b->name, 'region' => $b->region, 'region_id' => $b->region_id, 'area_id' => $b->regionRef?->area_id, 'area_code' => $b->regionRef?->area?->code])), serviceAreas: @js($serviceAreas->map(fn($sa) => ['workzone' => $sa->workzone, 'name' => $sa->name, 'branch' => $sa->branch?->name, 'branch_id' => $sa->branch_id])) })"
       @submit="submitLop($event)"
       class="space-y-5">
     @csrf
@@ -242,7 +242,14 @@
                     <span class="text-xs text-ink-400" x-text="`${form.job_description.length}/2000`"></span>
                 </div>
             </div>
-            <div><x-input name="ihld_id" label="ID IHLD (opsional)" placeholder="Dapat dilengkapi melalui Edit LOP nanti" x-model="form.ihld_id" autocomplete="off" /><p class="mt-1.5 text-xs text-ink-400">Kosongkan jika ID IHLD belum diterbitkan.</p></div>
+            <div>
+                <x-input name="ihld_id" label="ID IHLD (opsional)" placeholder="Dapat dilengkapi melalui Edit LOP nanti" x-model="form.ihld_id" autocomplete="off" />
+                <p x-show="ihldCheck.loading" x-cloak class="mt-1.5 text-xs text-ink-500 dark:text-ink-400" role="status">Memeriksa penggunaan ID IHLD…</p>
+                <p x-show="ihldCheck.error" x-cloak class="mt-1.5 text-xs text-amber-700 dark:text-amber-300" role="status" x-text="ihldCheck.message"></p>
+                <p x-show="!ihldCheck.loading && !ihldCheck.error && ihldCheck.available === false" x-cloak class="mt-1.5 text-sm font-medium text-rose-700 dark:text-rose-300" role="alert" x-text="ihldCheck.message"></p>
+                <p x-show="!ihldCheck.loading && !ihldCheck.error && ihldCheck.available === true && ihldCheck.lastValue" x-cloak class="mt-1.5 text-xs text-emerald-700 dark:text-emerald-300" role="status">ID IHLD belum digunakan LOP lain.</p>
+                <p class="mt-1.5 text-xs text-ink-400">Kosongkan jika ID IHLD belum diterbitkan.</p>
+            </div>
             <details class="group rounded-xl border border-ink-200 bg-ink-50/60 dark:border-ink-700 dark:bg-ink-800/40" @if($errors->has('ticket_summary')) open @endif>
                 <summary class="flex cursor-pointer list-none items-center justify-between gap-3 px-4 py-3.5 text-sm font-semibold text-ink-700 marker:content-none dark:text-ink-200">
                     <span><span class="block">Ringkasan tiket <span class="font-normal text-ink-400">(opsional)</span></span><span class="mt-0.5 block text-xs font-normal text-ink-400">Terisi otomatis ketika tiket ditemukan.</span></span>

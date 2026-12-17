@@ -486,6 +486,17 @@ const normalizeDatek = (raw) => {
 
 window.lopForm = (options = {}) => ({
     validateIncident: options.validateIncident ?? false,
+    ihldIdEndpoint: options.ihldIdEndpoint ?? "",
+    ignoreIhldLopId: options.ignoreIhldLopId ?? null,
+    ihldCheckRequestId: 0,
+    ihldCheckTimer: null,
+    ihldCheck: {
+        loading: false,
+        error: false,
+        available: null,
+        message: "",
+        lastValue: "",
+    },
     incidentTicketTypes: options.incidentTicketTypes ?? {},
     lookupRequestId: 0,
     form: {
@@ -619,6 +630,7 @@ window.lopForm = (options = {}) => ({
         });
         this.$watch("form.area", () => this.onAreaChange());
         this.$watch("form.branch", () => this.onBranchChange());
+        this.$watch("form.ihld_id", () => this.scheduleIhldCheck());
         this.$watch("form.program_type", () => {
             this.syncProgramRules();
             if (this.validateIncident) {
@@ -648,6 +660,7 @@ window.lopForm = (options = {}) => ({
         );
         if (!this.form.nama_lop) this.regenerateName(true);
         this.hydrateDatekText();
+        if (this.form.ihld_id) this.scheduleIhldCheck();
         if (this.validateIncident && this.form.incident) this.lookupTicket();
     },
 
@@ -895,7 +908,88 @@ window.lopForm = (options = {}) => ({
         this.lookup.summaryText = `${this.form.incident} · lengkapi STO, Branch, dan Segmen secara manual.`;
     },
 
+    normalizeIhldId(value) {
+        return String(value ?? "").trim().replace(/\s+/gu, " ").toUpperCase();
+    },
+
+    scheduleIhldCheck() {
+        window.clearTimeout(this.ihldCheckTimer);
+        this.ihldCheckRequestId++;
+        const value = this.normalizeIhldId(this.form.ihld_id);
+        Object.assign(this.ihldCheck, {
+            loading: false,
+            error: false,
+            available: value === "" ? true : null,
+            message: "",
+            lastValue: value === "" ? "" : "",
+        });
+        if (!value || !this.ihldIdEndpoint) return;
+
+        this.ihldCheckTimer = window.setTimeout(() => this.checkIhldId(), 350);
+    },
+
+    async checkIhldId() {
+        window.clearTimeout(this.ihldCheckTimer);
+        const value = this.normalizeIhldId(this.form.ihld_id);
+        if (!value) {
+            Object.assign(this.ihldCheck, { loading: false, error: false, available: true, message: "", lastValue: "" });
+            return true;
+        }
+
+        const requestId = ++this.ihldCheckRequestId;
+        const isCurrent = () => requestId === this.ihldCheckRequestId && value === this.normalizeIhldId(this.form.ihld_id);
+        Object.assign(this.ihldCheck, { loading: true, error: false, available: null, message: "" });
+
+        try {
+            const url = new URL(this.ihldIdEndpoint, window.location.origin);
+            url.searchParams.set("ihld_id", value);
+            if (this.ignoreIhldLopId) url.searchParams.set("ignore_lop_id", String(this.ignoreIhldLopId));
+            const response = await fetch(url, {
+                credentials: "same-origin",
+                headers: { Accept: "application/json", "X-Requested-With": "XMLHttpRequest" },
+            });
+            const data = await response.json().catch(() => ({}));
+            if (!response.ok) throw new Error(data.message || "Pengecekan ID IHLD gagal.");
+            if (!isCurrent()) return false;
+
+            Object.assign(this.ihldCheck, {
+                loading: false,
+                error: false,
+                available: data.available === true,
+                message: data.message || "",
+                lastValue: value,
+            });
+
+            return data.available === true;
+        } catch (error) {
+            if (!isCurrent()) return false;
+            Object.assign(this.ihldCheck, {
+                loading: false,
+                error: true,
+                available: null,
+                message: error?.message || "Pengecekan ID IHLD gagal. Validasi akhir tetap dilakukan saat disimpan.",
+                lastValue: value,
+            });
+
+            // Keep submission available; server-side validation is authoritative.
+            return true;
+        }
+    },
+
     async submitLop(event) {
+        const ihldId = this.normalizeIhldId(this.form.ihld_id);
+        if (ihldId && (this.ihldCheck.lastValue !== ihldId || this.ihldCheck.loading)) {
+            event.preventDefault();
+            const available = await this.checkIhldId();
+            if (available && (!this.validateIncident || this.canSubmitLop)) {
+                event.target.requestSubmit();
+            }
+            return;
+        }
+        if (this.ihldCheck.available === false) {
+            event.preventDefault();
+            return;
+        }
         if (!this.validateIncident) return;
         if (!this.canSubmitLop) {
             event.preventDefault();
