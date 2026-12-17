@@ -51,27 +51,27 @@
                 </thead>
                 <tbody class="divide-y divide-ink-100 dark:divide-ink-800">
                     @foreach ($aissSummary['rows'] as $row)
-                        <tr class="{{ $row['label'] === 'NOK' ? 'bg-rose-50/70 font-bold text-rose-700 dark:bg-rose-950/20 dark:text-rose-300' : 'text-ink-700 dark:text-ink-200' }}">
-                            <th class="sticky left-0 border-r border-ink-100 bg-white px-3 py-2.5 text-left font-semibold dark:border-ink-800 dark:bg-ink-900 {{ $row['label'] === 'NOK' ? 'text-rose-700 dark:text-rose-300' : '' }}">{{ $row['label'] }}</th>
+                        <tr class="{{ $row['label'] === 'NOK' ? 'bg-rose-50/70 dark:bg-rose-950/20' : 'text-ink-700 dark:text-ink-200' }}">
+                            <th class="sticky left-0 border-r border-ink-100 px-3 py-2.5 text-left font-semibold dark:border-ink-800 {{ $row['label'] === 'NOK' ? 'bg-rose-50 text-rose-800 dark:bg-rose-950/40 dark:text-rose-200' : 'bg-white dark:bg-ink-900' }}">{{ $row['label'] }}</th>
                             @foreach ($aissSummary['months'] as $month)
                                 @php($cell = $row['months'][$month['key']])
                                 <td class="border-r border-ink-100 px-2 py-2.5 text-center tabular-nums dark:border-ink-800">
                                     @if ($cell['lops'] > 0)
-                                        <button type="button" @click="openAissLopModal(@js($row['label']), @js($month['key']))" class="rounded px-1 font-semibold text-brand-700 underline decoration-brand-300 underline-offset-2 hover:text-brand-900 focus-visible:outline-2 focus-visible:outline-brand-500 dark:text-brand-300 dark:hover:text-brand-100" title="Lihat daftar LOP {{ $row['label'] }} bulan {{ $month['label'] }}">{{ number_format($cell['lops']) }}</button>
+                                        <button type="button" @click="openAissLopModal(@js($row['label']), @js($month['key']))" class="rounded px-1 font-semibold underline underline-offset-2 focus-visible:outline-2 focus-visible:outline-brand-500 {{ $row['label'] === 'NOK' ? 'text-rose-700 decoration-rose-300 hover:text-rose-900 dark:text-rose-300 dark:hover:text-rose-100' : 'text-emerald-700 decoration-emerald-300 hover:text-emerald-900 dark:text-emerald-300 dark:hover:text-emerald-100' }}" title="Lihat daftar LOP {{ $row['label'] }} bulan {{ $month['label'] }}">{{ number_format($cell['lops']) }}</button>
                                     @else
                                         <span class="text-ink-400">0</span>
                                     @endif
                                 </td>
                                 <td class="border-r border-ink-100 px-2 py-2.5 text-right tabular-nums dark:border-ink-800">
                                     @if ($cell['lops'] > 0)
-                                        <button type="button" @click="openAissLopModal(@js($row['label']), @js($month['key']))" class="rounded px-1 font-semibold text-brand-700 underline decoration-brand-300 underline-offset-2 hover:text-brand-900 focus-visible:outline-2 focus-visible:outline-brand-500 dark:text-brand-300 dark:hover:text-brand-100" title="Lihat LOP penyusun RAB {{ $row['label'] }} bulan {{ $month['label'] }}">{{ $formatAissNumber($cell['rab']) }}</button>
+                                        <button type="button" @click="openAissLopModal(@js($row['label']), @js($month['key']))" class="rounded px-1 font-semibold underline underline-offset-2 focus-visible:outline-2 focus-visible:outline-brand-500 {{ $row['label'] === 'NOK' ? 'text-rose-700 decoration-rose-300 hover:text-rose-900 dark:text-rose-300 dark:hover:text-rose-100' : 'text-emerald-700 decoration-emerald-300 hover:text-emerald-900 dark:text-emerald-300 dark:hover:text-emerald-100' }}" title="Lihat LOP penyusun RAB {{ $row['label'] }} bulan {{ $month['label'] }}">{{ $formatAissNumber($cell['rab']) }}</button>
                                     @else
                                         <span class="text-ink-400">{{ $formatAissNumber($cell['rab']) }}</span>
                                     @endif
                                 </td>
                             @endforeach
-                            <td class="border-r border-ink-100 px-2 py-2.5 text-center font-bold tabular-nums dark:border-ink-800"><button type="button" @click="openAissLopModal(@js($row['label']))" class="rounded px-1 font-bold text-brand-700 underline decoration-brand-300 underline-offset-2 hover:text-brand-900 focus-visible:outline-2 focus-visible:outline-brand-500 dark:text-brand-300 dark:hover:text-brand-100" title="Lihat semua LOP {{ $row['label'] }}">{{ number_format($row['total_lops']) }}</button></td>
-                            <td class="px-2 py-2.5 text-right font-bold tabular-nums"><button type="button" @click="openAissLopModal(@js($row['label']))" class="rounded px-1 font-bold text-brand-700 underline decoration-brand-300 underline-offset-2 hover:text-brand-900 focus-visible:outline-2 focus-visible:outline-brand-500 dark:text-brand-300 dark:hover:text-brand-100" title="Lihat LOP penyusun RAB {{ $row['label'] }}">{{ $formatAissNumber($row['total_rab']) }}</button></td>
+                            <td class="border-r border-ink-100 px-2 py-2.5 text-center font-bold tabular-nums dark:border-ink-800"><button type="button" @click="openAissLopModal(@js($row['label']))" class="rounded px-1 font-bold underline underline-offset-2 focus-visible:outline-2 focus-visible:outline-brand-500 {{ $row['label'] === 'NOK' ? 'text-rose-700 decoration-rose-300 hover:text-rose-900 dark:text-rose-300 dark:hover:text-rose-100' : 'text-emerald-700 decoration-emerald-300 hover:text-emerald-900 dark:text-emerald-300 dark:hover:text-emerald-100' }}" title="Lihat semua LOP {{ $row['label'] }}">{{ number_format($row['total_lops']) }}</button></td>
+                            <td class="px-2 py-2.5 text-right font-bold tabular-nums"><button type="button" @click="openAissLopModal(@js($row['label']))" class="rounded px-1 font-bold underline underline-offset-2 focus-visible:outline-2 focus-visible:outline-brand-500 {{ $row['label'] === 'NOK' ? 'text-rose-700 decoration-rose-300 hover:text-rose-900 dark:text-rose-300 dark:hover:text-rose-100' : 'text-emerald-700 decoration-emerald-300 hover:text-emerald-900 dark:text-emerald-300 dark:hover:text-emerald-100' }}" title="Lihat LOP penyusun RAB {{ $row['label'] }}">{{ $formatAissNumber($row['total_rab']) }}</button></td>
                         </tr>
                     @endforeach
                 </tbody>
