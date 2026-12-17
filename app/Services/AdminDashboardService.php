@@ -157,8 +157,9 @@ class AdminDashboardService
         }
 
         $statusOrder = [
-            'APPROVED MAINTENANCE', 'CLOSE', 'DRM TIF', 'FINISH', 'IN PROGRESS',
-            'PREPARING', 'REKONSILIASI', 'REVIEW MAINTENANCE RETURN', 'REVIEW RAM RETURN', 'SUBMIT', 'NOK',
+            'REVIEW MAINTENANCE RETURN', 'REVIEW RAM RETURN', 'PREPARING', 'INSTALL', 'FINISH',
+            'REKONSILIASI', 'REVIEW HDQC RETURN', 'SUBMIT', 'APPROVED MAINTENANCE', 'DRM TIF',
+            'IN PROGRESS', 'CLOSE', 'NOK',
         ];
         foreach ($statusOrder as $status) {
             $rows[$status] = ['label' => $status, 'months' => [], 'total_lops' => 0, 'total_rab' => 0.0];
